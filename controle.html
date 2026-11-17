@@ -835,6 +835,7 @@
       }
     }
 
+    let lastKeyAt = 0;
     document.addEventListener('keydown', (e) => {
       const kbdCheck = document.getElementById('pcKbdCheck');
       if (!kbdCheck || !kbdCheck.checked) return;
@@ -851,6 +852,9 @@
       if (!cmd && e.key >= '0' && e.key <= '9') cmd = 'num_' + e.key;
       if (cmd) {
         e.preventDefault();
+        const now = Date.now();
+        if (e.repeat && now - lastKeyAt < 110) return;
+        lastKeyAt = now;
         sendCmd(cmd);
       }
     });
