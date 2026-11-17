@@ -177,9 +177,22 @@ inline IrSendReport dispatchProfileCommand(uint8_t profile, uint8_t necSub, cons
   return rep;
 }
 
+inline void startYouTubeTyping(const String& cleanText, uint16_t stepDelayMs);
+inline void stopYouTubeTyping();
+inline void processYouTubeTypingStep();
+
 // ======================================================================================
-// DIGITADOR AUTOMÁTICO PARA GRADE DO YOUTUBE (7x4 + ESPAÇO) VIA IR
+// DIGITADOR AUTOMÁTICO NÃO-BLOQUEANTE PARA GRADE DO YOUTUBE (7x4 + ESPAÇO) VIA IR
 // ======================================================================================
+inline bool typingActive = false;
+inline String typingText = "";
+inline size_t typingCharIdx = 0;
+inline int typingCurRow = 0;
+inline int typingCurCol = 0;
+inline uint16_t typingDelayMs = 180;
+inline unsigned long typingLastStepMs = 0;
+inline int typingTotalSteps = 0;
+
 inline String normalizeAsciiForYouTube(const String& raw) {
   String out;
   out.reserve(raw.length());
@@ -201,56 +214,75 @@ inline String normalizeAsciiForYouTube(const String& raw) {
   return out;
 }
 
-inline void sendNavRepeat(const char* btn, int count, uint16_t stepDelayMs, int& totalSteps) {
-  for (int i = 0; i < count; ++i) {
-    dispatchProfileCommand(activeProfile, activeNecSub, btn);
-    totalSteps++;
-    delay(stepDelayMs);
+inline void startYouTubeTyping(const String& cleanText, uint16_t stepDelayMs) {
+  typingText = cleanText;
+  typingCharIdx = 0;
+  typingCurRow = 0;
+  typingCurCol = 0;
+  typingDelayMs = stepDelayMs;
+  typingLastStepMs = 0; // Dispara o primeiro passo imediatamente no próximo loop()
+  typingTotalSteps = 0;
+  typingActive = true;
+}
+
+inline void stopYouTubeTyping() {
+  if (typingActive) {
+    typingActive = false;
+    lastSignalSummary = "Digitação interrompida pelo usuário.";
+    Serial.println("[IR] Digitação interrompida.");
   }
 }
 
-inline int typeYouTubeGrid(const String& cleanText, uint16_t stepDelayMs) {
-  int curRow = 0;
-  int curCol = 0;
-  int totalSteps = 0;
+inline void processYouTubeTypingStep() {
+  if (!typingActive) return;
 
-  for (size_t i = 0; i < cleanText.length(); ++i) {
-    char c = cleanText[i];
-    int targetRow = (c == ' ') ? 4 : ((c - 'A') / 7);
-    int targetCol = (c == ' ') ? 1 : ((c - 'A') % 7);
+  unsigned long now = millis();
+  if (typingLastStepMs != 0 && (now - typingLastStepMs) < typingDelayMs) return;
+  typingLastStepMs = now;
 
-    if (curRow == 4 && targetRow < 4) {
-      sendNavRepeat("up", 1, stepDelayMs, totalSteps);
-      curRow = 3;
-    }
-    if (targetRow == 4) {
-      if (curCol > 1) sendNavRepeat("left", curCol - 1, stepDelayMs, totalSteps);
-      else if (curCol < 1) sendNavRepeat("right", 1 - curCol, stepDelayMs, totalSteps);
-      curCol = 1;
-      sendNavRepeat("down", 4 - curRow, stepDelayMs, totalSteps);
-      curRow = 4;
-    } else {
-      if (curRow == 3 && targetCol > 4) {
-        sendNavRepeat("up", curRow - targetRow, stepDelayMs, totalSteps);
-        curRow = targetRow;
-      }
-      if (targetRow == 3 && curCol > 4) {
-        sendNavRepeat("left", curCol - targetCol, stepDelayMs, totalSteps);
-        curCol = targetCol;
-      }
-      if (targetRow > curRow) sendNavRepeat("down", targetRow - curRow, stepDelayMs, totalSteps);
-      else if (targetRow < curRow) sendNavRepeat("up", curRow - targetRow, stepDelayMs, totalSteps);
-      curRow = targetRow;
-
-      if (targetCol > curCol) sendNavRepeat("right", targetCol - curCol, stepDelayMs, totalSteps);
-      else if (targetCol < curCol) sendNavRepeat("left", curCol - targetCol, stepDelayMs, totalSteps);
-      curCol = targetCol;
-    }
-
-    dispatchProfileCommand(activeProfile, activeNecSub, "ok");
-    totalSteps++;
-    delay(stepDelayMs);
+  if (typingCharIdx >= typingText.length()) {
+    typingActive = false;
+    lastSignalSummary = "Digitado '" + typingText + "' (" + String(typingTotalSteps) + " passos)";
+    return;
   }
 
-  return totalSteps;
+  char c = typingText[typingCharIdx];
+  int targetRow = (c == ' ') ? 4 : ((c - 'A') / 7);
+  int targetCol = (c == ' ') ? 1 : ((c - 'A') % 7);
+
+  if (typingCurRow == targetRow && typingCurCol == targetCol) {
+    dispatchProfileCommand(activeProfile, activeNecSub, "ok");
+    typingTotalSteps++;
+    typingCharIdx++;
+    if (typingCharIdx >= typingText.length()) {
+      typingActive = false;
+      lastSignalSummary = "Digitado '" + typingText + "' (" + String(typingTotalSteps) + " passos)";
+    }
+    return;
+  }
+
+  const char* dir = nullptr;
+  if (typingCurRow == 4 && targetRow < 4) {
+    dir = "up"; typingCurRow--;
+  } else if (targetRow == 4 && typingCurCol != 1) {
+    if (typingCurCol > 1) { dir = "left"; typingCurCol--; }
+    else { dir = "right"; typingCurCol++; }
+  } else if (targetRow == 4) {
+    dir = "down"; typingCurRow++;
+  } else if (typingCurRow == 3 && targetCol > 4) {
+    dir = "up"; typingCurRow--;
+  } else if (targetRow == 3 && typingCurCol > 4) {
+    dir = "left"; typingCurCol--;
+  } else if (targetRow > typingCurRow) {
+    dir = "down"; typingCurRow++;
+  } else if (targetRow < typingCurRow) {
+    dir = "up"; typingCurRow--;
+  } else if (targetCol > typingCurCol) {
+    dir = "right"; typingCurCol++;
+  } else {
+    dir = "left"; typingCurCol--;
+  }
+
+  dispatchProfileCommand(activeProfile, activeNecSub, dir);
+  typingTotalSteps++;
 }

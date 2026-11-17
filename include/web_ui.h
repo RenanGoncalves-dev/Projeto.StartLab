@@ -354,6 +354,7 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
           <div class="typer-row">
             <input type="text" id="ytTypeInput" placeholder="Digitar na busca do YouTube (ex: final fantasy)" onkeydown="if(event.key==='Enter'){event.preventDefault();sendType();}">
             <button class="ir-btn btn-accent" onclick="sendType()">⌨️ Digitar</button>
+            <button class="ir-btn btn-power" onclick="stopType()" title="Parar digitação imediatamente">🛑 Parar</button>
           </div>
           <div class="typer-opts">
             <label class="kbd-toggle"><input type="checkbox" id="pcKbdCheck" checked> Usar teclado do PC (Setas/Enter/Esc)</label>
@@ -522,12 +523,19 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       const input = document.getElementById('ytTypeInput');
       const text = input.value.trim();
       if (!text) return setStatus('Digite uma frase para enviar ao YouTube', true);
-      setStatus(`Digitando "${text}" na TV... aguarde`);
+      setStatus(`Digitando "${text}" na TV... clique em Parar se precisar`);
       try {
         const data = await (await fetch(`/api/type?text=${encodeURIComponent(text)}&delay=${document.getElementById('typeDelay').value}`, { method: 'POST' })).json();
         if (data.ok) { setStatus(data.message); input.value = ''; }
         else setStatus(data.message || 'Erro ao digitar texto', true);
       } catch { setStatus('Erro de conexão ao enviar texto', true); }
+    }
+    async function stopType() {
+      vibrate();
+      try {
+        const data = await (await fetch('/api/type-stop', { method: 'POST' })).json();
+        setStatus(data.message || 'Digitação interrompida!', true);
+      } catch { setStatus('Erro ao enviar comando de parada', true); }
     }
     let lastKeyAt = 0;
     document.addEventListener('keydown', (e) => {

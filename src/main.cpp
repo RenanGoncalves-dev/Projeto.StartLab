@@ -178,13 +178,18 @@ void handleType() {
 
   int delayArg = server.hasArg("delay") ? server.arg("delay").toInt() : 180;
   uint16_t stepDelayMs = static_cast<uint16_t>(constrain(delayArg, 80, 600));
-  int totalSteps = typeYouTubeGrid(clean, stepDelayMs);
+  startYouTubeTyping(clean, stepDelayMs);
 
   char json[256];
   snprintf(json, sizeof(json),
-           "{\"ok\":true,\"typed\":\"%s\",\"steps\":%d,\"message\":\"Digitado '%s' (%d comandos IR)\"}",
-           clean.c_str(), totalSteps, clean.c_str(), totalSteps);
+           "{\"ok\":true,\"started\":true,\"typed\":\"%s\",\"message\":\"Digitando '%s'... (clique em Parar para cancelar)\"}",
+           clean.c_str(), clean.c_str());
   server.send(200, "application/json", json);
+}
+
+void handleTypeStop() {
+  stopYouTubeTyping();
+  server.send(200, "application/json", "{\"ok\":true,\"stopped\":true,\"message\":\"Digitação interrompida!\"}");
 }
 
 // ======================================================================================
@@ -240,6 +245,7 @@ void setupWebServer() {
   server.on("/api/save-profile", HTTP_ANY, handleSaveProfile);
   server.on("/api/custom", HTTP_ANY, handleCustom);
   server.on("/api/type", HTTP_ANY, handleType);
+  server.on("/api/type-stop", HTTP_ANY, handleTypeStop);
   server.onNotFound([]() {
     server.send(404, "application/json", "{\"ok\":false,\"message\":\"Endpoint não encontrado.\"}");
   });
@@ -259,4 +265,5 @@ void setup() {
 
 void loop() {
   server.handleClient();
+  processYouTubeTypingStep();
 }

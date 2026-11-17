@@ -522,6 +522,7 @@
           <div class="typer-row">
             <input type="text" id="ytTypeInput" placeholder="Digitar na busca do YouTube (ex: final fantasy)" onkeydown="if(event.key==='Enter'){event.preventDefault();sendType();}">
             <button class="ir-btn btn-accent" onclick="sendType()">⌨️ Digitar</button>
+            <button class="ir-btn btn-power" onclick="stopType()" title="Parar digitação imediatamente">🛑 Parar</button>
           </div>
           <div class="typer-opts">
             <label class="kbd-toggle"><input type="checkbox" id="pcKbdCheck" checked> Usar teclado do PC (Setas/Enter/Esc)</label>
@@ -818,7 +819,7 @@
         setStatus('Digite uma frase para enviar ao YouTube', true);
         return;
       }
-      setStatus(`Digitando "${text}" na TV... aguarde`);
+      setStatus(`Digitando "${text}" na TV... clique em Parar se precisar`);
       try {
         const res = await apiFetch(`/api/type?text=${encodeURIComponent(text)}&delay=${delayMs}`, { method: 'POST' });
         const data = await res.json();
@@ -829,6 +830,19 @@
         } else {
           setStatus(data.message || 'Erro ao digitar texto', true);
         }
+      } catch (e) {
+        setConnectionState(false);
+        setStatus(`Erro ao conectar em ${getBaseUrl()}`, true);
+      }
+    }
+
+    async function stopType() {
+      vibrate();
+      try {
+        const res = await apiFetch('/api/type-stop', { method: 'POST' });
+        const data = await res.json();
+        setConnectionState(true);
+        setStatus(data.message || 'Digitação interrompida!', true);
       } catch (e) {
         setConnectionState(false);
         setStatus(`Erro ao conectar em ${getBaseUrl()}`, true);
