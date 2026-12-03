@@ -1,0 +1,13 @@
+<!-- Adicione estas permissoes dentro de <manifest> em android/app/src/main/AndroidManifest.xml -->
+<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+
+<!-- Android 12+ (API 31+): nao requer localizacao quando neverForLocation esta declarado -->
+<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+<!-- Necessario para o modo Wi-Fi HTTP local (http://philips-tv.local, http://tomada.local, http://bocal.local) -->
+<uses-permission android:name="android.permission.INTERNET" />
+
+<!-- Em <application ...> garanta android:usesCleartextTraffic="true" -->

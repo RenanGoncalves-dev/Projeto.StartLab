@@ -1,28 +1,27 @@
 #pragma once
 
 #include <Arduino.h>
+#include <cstring>
 
-// ======================================================================================
-// PERFIS DE PROTOCOLO PHILIPS
-// ======================================================================================
+// Perfis de protocolo IR suportados pela TV Philips
 enum IrProfile : uint8_t {
-  PROFILE_RC5 = 0, // Perfil A: Philips RC5 Padrão (12 bits / RC5X 13 bits)
-  PROFILE_RC6 = 1, // Perfil B: Philips RC6 Mode 0 (20 bits) - Nativo 58PUG6654/78
-  PROFILE_NEC = 2  // Perfil C: NEC 32 bits (Modelos Philips/TPV/AOC Brasil)
+  PROFILE_RC5 = 0, // RC5 padrao (12 bits / RC5X 13 bits)
+  PROFILE_RC6 = 1, // RC6 Mode 0 (20 bits) - nativo 58PUG6654/78
+  PROFILE_NEC = 2  // NEC 32 bits (Philips/TPV/AOC Brasil)
 };
 
 enum NecSubTable : uint8_t {
-  NEC_SUB_02FD = 0, // Sub-tabela C1: Padrão Philips/AOC 0x02FD....
-  NEC_SUB_20DF = 1  // Sub-tabela C2: Alternativo TPV/AOC 0x20DF....
+  NEC_SUB_02FD = 0, // Sub-tabela 0x02FD....
+  NEC_SUB_20DF = 1  // Sub-tabela 0x20DF....
 };
 
 struct IrSendReport {
-  bool ok;
-  String protocol;
-  String hexCode;
-  uint16_t bits;
-  String button;
-  String message;
+  bool ok = false;
+  char protocol[8] = "";
+  char hexCode[20] = "";
+  uint16_t bits = 0;
+  char button[24] = "";
+  char message[96] = "";
 };
 
 struct Cmd8Entry {
@@ -40,14 +39,14 @@ constexpr bool isValidProfileArgs(int profile, int necSub) {
          necSub >= NEC_SUB_02FD && necSub <= NEC_SUB_20DF;
 }
 
-inline bool lookupCmd8(const Cmd8Entry* table, size_t count, const String& btn, uint8_t& outCmd) {
-  if (btn.startsWith("num_") && btn.length() == 5 && isDigit(btn[4])) {
+inline bool lookupCmd8(const Cmd8Entry* table, size_t count, const char* btn, uint8_t& outCmd) {
+  if (!btn) return false;
+  if (strncmp(btn, "num_", 4) == 0 && btn[4] >= '0' && btn[4] <= '9' && btn[5] == '\0') {
     outCmd = static_cast<uint8_t>(btn[4] - '0');
     return true;
   }
-  const char* target = btn.c_str();
   for (size_t i = 0; i < count; ++i) {
-    if (strcmp(target, table[i].name) == 0) {
+    if (strcmp(btn, table[i].name) == 0) {
       outCmd = table[i].code;
       return true;
     }
@@ -55,10 +54,10 @@ inline bool lookupCmd8(const Cmd8Entry* table, size_t count, const String& btn, 
   return false;
 }
 
-inline bool lookupCmd32(const Cmd32Entry* table, size_t count, const String& btn, uint32_t& outCode) {
-  const char* target = btn.c_str();
+inline bool lookupCmd32(const Cmd32Entry* table, size_t count, const char* btn, uint32_t& outCode) {
+  if (!btn) return false;
   for (size_t i = 0; i < count; ++i) {
-    if (strcmp(target, table[i].name) == 0) {
+    if (strcmp(btn, table[i].name) == 0) {
       outCode = table[i].code;
       return true;
     }
@@ -66,9 +65,9 @@ inline bool lookupCmd32(const Cmd32Entry* table, size_t count, const String& btn
   return false;
 }
 
-// Perfil A (RC5 / RC5X - endereço 0x00)
-// Comandos < 0x40 usam RC5 padrão (12 bits); comandos >= 0x40 usam RC5X (13 bits).
-inline bool getRC5Command(const String& btn, uint8_t& outCmd) {
+// Perfil A (RC5 / RC5X - endereco 0x00)
+// Comandos < 0x40 usam RC5 padrao (12 bits); comandos >= 0x40 usam RC5X (13 bits).
+inline bool getRC5Command(const char* btn, uint8_t& outCmd) {
   static constexpr Cmd8Entry kTable[] = {
     {"power",    0x0C}, {"mute",     0x0D}, {"vol_up",   0x10}, {"vol_down", 0x11},
     {"ch_up",    0x20}, {"ch_down",  0x21}, {"source",   0x38}, {"menu",     0x3B},
@@ -83,8 +82,8 @@ inline bool getRC5Command(const String& btn, uint8_t& outCmd) {
   return lookupCmd8(kTable, sizeof(kTable) / sizeof(kTable[0]), btn, outCmd);
 }
 
-// Perfil B (RC6 Mode 0 - 20 bits, endereço 0x00) - Mapeamento completo do RC4154301/01 (58PUG6654/78)
-inline bool getRC6Command(const String& btn, uint8_t& outCmd) {
+// Perfil B (RC6 Mode 0 - 20 bits, endereco 0x00) - controle RC4154301/01 (58PUG6654/78)
+inline bool getRC6Command(const char* btn, uint8_t& outCmd) {
   static constexpr Cmd8Entry kTable[] = {
     {"power",    0x0C}, {"mute",     0x0D}, {"vol_up",   0x10}, {"vol_down", 0x11},
     {"ch_up",    0x20}, {"ch_down",  0x21}, {"source",   0x38}, {"menu",     0x54},
@@ -100,7 +99,7 @@ inline bool getRC6Command(const String& btn, uint8_t& outCmd) {
 }
 
 // Perfil C (NEC 32 bits - Modelos Philips/TPV/AOC Brasil)
-inline bool getNECCommand(const String& btn, uint8_t necSub, uint32_t& outCode) {
+inline bool getNECCommand(const char* btn, uint8_t necSub, uint32_t& outCode) {
   static constexpr Cmd32Entry kSub02FD[] = {
     {"power",    0x02FD48B7UL}, {"mute",     0x02FD08F7UL}, {"vol_up",   0x02FD58A7UL},
     {"vol_down", 0x02FD7887UL}, {"ch_up",    0x02FDD827UL}, {"ch_down",  0x02FDF807UL},

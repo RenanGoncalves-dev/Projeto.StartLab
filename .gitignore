@@ -3,3 +3,8 @@
 .vscode/c_cpp_properties.json
 .vscode/launch.json
 .vscode/ipch
+*.code-workspace
+*.apk
+node_modules/
+smartlab-app/dist/
+smartlab-app/android/local.properties

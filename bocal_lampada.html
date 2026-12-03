@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bocal Inteligente</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: #0f172a;
+      color: #f8fafc;
+    }
+    .card {
+      width: 100%;
+      max-width: 390px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 22px;
+      padding: 28px 24px;
+      text-align: center;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    }
+    h1 { margin: 0 0 6px; font-size: 1.4rem; }
+    .subtitle { margin: 0 0 16px; font-size: 0.85rem; color: #94a3b8; }
+
+    button:focus-visible,
+    input:focus-visible {
+      outline: 2px solid #facc15;
+      outline-offset: 2px;
+    }
+
+    .host-box {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 20px;
+      text-align: left;
+    }
+    .host-box label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: #cbd5e1;
+    }
+    .host-box input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 0.88rem;
+    }
+
+    .bulb-btn {
+      width: 146px;
+      height: 146px;
+      border-radius: 50%;
+      border: 4px solid #475569;
+      background: #0f172a;
+      color: #94a3b8;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.1s ease;
+      box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.5);
+    }
+    .bulb-btn svg {
+      width: 48px;
+      height: 48px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .bulb-btn.on {
+      border-color: #facc15;
+      color: #fde047;
+      box-shadow: 0 0 36px rgba(250, 204, 21, 0.45), inset 0 0 18px rgba(250, 204, 21, 0.2);
+    }
+    .bulb-btn.off {
+      border-color: #475569;
+      color: #94a3b8;
+    }
+    .bulb-btn:active { transform: scale(0.95); }
+
+    .status-badge {
+      margin: 20px 0 18px;
+      display: inline-block;
+      padding: 6px 16px;
+      border-radius: 999px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      background: #334155;
+      color: #cbd5e1;
+    }
+    .status-badge.on { background: rgba(250, 204, 21, 0.16); color: #fde047; }
+    .status-badge.off { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; }
+    .status-badge.error { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .btn {
+      border: none;
+      border-radius: 12px;
+      padding: 13px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      color: #fff;
+      transition: background 0.15s, transform 0.1s;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-on { background: #eab308; color: #0f172a; }
+    .btn-on:hover { background: #facc15; }
+    .btn-off { background: #475569; }
+    .btn-off:hover { background: #64748b; }
+
+    .timer-box {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      padding: 12px;
+      text-align: left;
+    }
+    .timer-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      font-size: 0.82rem;
+      color: #cbd5e1;
+      font-weight: 600;
+    }
+    .timer-countdown {
+      font-family: ui-monospace, monospace;
+      color: #fde047;
+      font-size: 0.9rem;
+    }
+    .timer-chips {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+    .chip {
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #e2e8f0;
+      border-radius: 8px;
+      padding: 8px 4px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip:hover { border-color: #facc15; color: #fde047; }
+    .chip.cancel { color: #fca5a5; border-color: #7f1d1d; }
+
+    .device-info {
+      margin-top: 18px;
+      padding-top: 12px;
+      border-top: 1px solid #334155;
+      font-size: 0.76rem;
+      color: #94a3b8;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .device-info code {
+      font-family: ui-monospace, monospace;
+      color: #e2e8f0;
+      background: #0f172a;
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Bocal Inteligente</h1>
+    <p class="subtitle">Controle de Lâmpada Wi-Fi - ESP32-C3</p>
+
+    <div class="host-box">
+      <label for="hostInput">Endereço do bocal</label>
+      <input id="hostInput" type="text" value="http://bocal.local" placeholder="Ex: http://192.168.1.50 ou http://bocal.local">
+    </div>
+
+    <button id="bulbBtn" type="button" class="bulb-btn off" data-action="/toggle" aria-pressed="false" aria-label="Alternar lâmpada">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M9 18h6"/>
+        <path d="M10 22h4"/>
+        <path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>
+      </svg>
+      <span id="btnLabel">APAGADA</span>
+    </button>
+
+    <div>
+      <span id="statusBadge" class="status-badge" role="status" aria-live="polite">Conectando...</span>
+    </div>
+
+    <div class="actions">
+      <button type="button" class="btn btn-on" data-action="/on">Acender</button>
+      <button type="button" class="btn btn-off" data-action="/off">Apagar</button>
+    </div>
+
+    <section class="timer-box" aria-label="Timer para apagar">
+      <div class="timer-header">
+        <span>Timer para apagar</span>
+        <span id="timerCountdown" class="timer-countdown">Desativado</span>
+      </div>
+      <div class="timer-chips">
+        <button type="button" class="chip" data-action="/timer?sec=10">10s</button>
+        <button type="button" class="chip" data-action="/timer?sec=300">5 min</button>
+        <button type="button" class="chip" data-action="/timer?sec=1800">30 min</button>
+        <button type="button" class="chip cancel" data-action="/timer?sec=0">Cancelar</button>
+      </div>
+    </section>
+
+    <div class="device-info">
+      <div>MAC: <code id="macValue">--:--:--:--:--:--</code></div>
+      <div>IP: <code id="ipValue">---</code></div>
+    </div>
+  </main>
+
+  <script>
+    const hostInput = document.getElementById('hostInput');
+    let inFlight = false;
+
+    if (location.protocol.startsWith('http')) {
+      hostInput.value = location.origin;
+    } else if (localStorage.getItem('bocal_host')) {
+      hostInput.value = localStorage.getItem('bocal_host');
+    }
+    hostInput.addEventListener('change', () => {
+      localStorage.setItem('bocal_host', hostInput.value.trim());
+      fetchStatus();
+    });
+
+    function getBaseUrl() {
+      let url = hostInput.value.trim().replace(/\/+$/, '');
+      if (url && !/^https?:\/\//i.test(url)) url = 'http://' + url;
+      return url;
+    }
+
+    function formatTime(sec) {
+      sec = Math.max(0, Number(sec) || 0);
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    }
+
+    function showConnectionError() {
+      const badge = document.getElementById('statusBadge');
+      badge.className = 'status-badge error';
+      badge.textContent = 'Sem conexão com o bocal';
+    }
+
+    function updateUI(data) {
+      const on = Boolean(data.on);
+      const btn = document.getElementById('bulbBtn');
+      const label = document.getElementById('btnLabel');
+      const badge = document.getElementById('statusBadge');
+      const cd = document.getElementById('timerCountdown');
+
+      btn.className = 'bulb-btn ' + (on ? 'on' : 'off');
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      badge.className = 'status-badge ' + (on ? 'on' : 'off');
+      label.textContent = on ? 'ACESA' : 'APAGADA';
+      badge.textContent = 'Lâmpada: ' + (on ? 'ACESA' : 'APAGADA');
+
+      if (data.timerActive && Number(data.remainingSec) > 0) {
+        cd.textContent = 'Apaga em ' + formatTime(data.remainingSec);
+      } else {
+        cd.textContent = 'Desativado';
+      }
+
+      if (data.mac) document.getElementById('macValue').textContent = data.mac;
+      if (data.ip) document.getElementById('ipValue').textContent = data.ip;
+    }
+
+    async function sendAction(path) {
+      try {
+        const res = await fetch(getBaseUrl() + path);
+        if (!res.ok) throw new Error();
+        updateUI(await res.json());
+      } catch (e) {
+        showConnectionError();
+      }
+    }
+
+    async function fetchStatus() {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const res = await fetch(getBaseUrl() + '/status');
+        if (!res.ok) throw new Error();
+        updateUI(await res.json());
+      } catch (e) {
+        showConnectionError();
+      } finally {
+        inFlight = false;
+      }
+    }
+
+    document.addEventListener('click', (e) => {
+      const target = e.target.closest('[data-action]');
+      if (target) sendAction(target.dataset.action);
+    });
+
+    fetchStatus();
+    setInterval(fetchStatus, 1000);
+  </script>
+</body>
+</html>
