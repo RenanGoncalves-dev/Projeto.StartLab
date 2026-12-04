@@ -1,0 +1,39 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model NodeSnapshot {
+  nodeKey   String   @id
+  mac       String?
+  name      String?
+  online    Boolean  @default(false)
+  stateJson String?
+  updatedAt DateTime @default(now()) @updatedAt
+}
+
+model CommandLog {
+  id        Int      @id @default(autoincrement())
+  source    String
+  nodeKey   String
+  command   String
+  ok        Boolean
+  replyJson String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model Scene {
+  id          String   @id
+  name        String
+  description String
+  stepsJson   String
+  updatedAt   DateTime @default(now()) @updatedAt
+}

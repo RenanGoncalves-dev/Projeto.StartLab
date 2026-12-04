@@ -370,6 +370,22 @@ void executeTomadaUnifiedCommand(const char* cmd, String& replyOut) {
 void onTomadaEspNowCmd(const char* cmd, char* replyOut, size_t replySize) {
   String reply;
   executeTomadaUnifiedCommand(cmd, reply);
+  if (cmd && (strcmp(cmd, "status") == 0 || strcmp(cmd, "on") == 0 || strcmp(cmd, "off") == 0 ||
+              strcmp(cmd, "toggle") == 0 || strncmp(cmd, "start:", 6) == 0 ||
+              strcmp(cmd, "next") == 0 || strncmp(cmd, "add:", 4) == 0)) {
+    uint32_t remMs = getRemainingMs();
+    uint32_t remSec = (remMs / 1000UL) + ((remMs % 1000UL) ? 1UL : 0UL);
+    snprintf(replyOut, replySize,
+             "{\"ok\":true,\"on\":%s,\"state\":\"%s\",\"stateLabel\":\"%s\","
+             "\"remainingSec\":%lu,\"remainingMs\":%lu,\"stageTotalSec\":%lu}",
+             relayState ? "true" : "false",
+             getStateCode(currentState),
+             getStateLabel(currentState),
+             static_cast<unsigned long>(remSec),
+             static_cast<unsigned long>(remMs),
+             static_cast<unsigned long>(stageTotalSec));
+    return;
+  }
   snprintf(replyOut, replySize, "%s", reply.c_str());
 }
 

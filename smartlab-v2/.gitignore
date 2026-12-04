@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.apk
+*.db
+*.db-journal
+.env
+apps/api/src/generated/
+apps/web/android/.gradle/
+apps/web/android/build/
+apps/web/android/app/build/
+apps/web/android/local.properties
+apps/web/android/capacitor-cordova-android-plugins/
+apps/web/android/app/src/main/assets/public/

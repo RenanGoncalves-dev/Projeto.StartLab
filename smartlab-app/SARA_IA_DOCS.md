@@ -94,7 +94,10 @@ Antes de acender, apagar ou configurar temporizador, `syncNodeViaBle('bocal')` l
 
 | Categoria | Exemplos de frases em PT-BR | Ação executada |
 | :--- | :--- | :--- |
-| Saudação e status | *"Oi SARA"*, *"SARA, você está aí?"*, *"SARA, qual o status?"* | Responde por voz; na checagem de status consulta BLE de `buzzer`, `tomada` e `bocal`. |
+| Identidade e apresentação | *"Quem é você?"*, *"O que significa SARA?"*, *"Quem te criou?"* | Responde com a apresentação oficial (*"Eu sou a SARA, sistema de automação residencial assistivo."*) ou origem no SmartLab. |
+| Ajuda e capacidades | *"O que você é capaz de fazer?"*, *"Quais comandos você aceita?"*, *"Como você funciona?"* | Resume os dispositivos controlados, perguntas suportadas e funcionamento via internet + BLE/ESP-NOW. |
+| Saudação, hora e data | *"Bom dia"*, *"Tudo bem?"*, *"Que horas são?"*, *"Que dia é hoje?"*, *"Obrigado"*, *"Tchau"* | Responde em português com horário/data local do aparelho ou resposta cordial. |
+| Presença e status | *"Oi SARA"*, *"SARA, você está aí?"*, *"SARA, qual o status?"* | Responde por voz; na checagem de status consulta BLE de `buzzer`, `tomada` e `bocal`. |
 | TV energia | *"SARA, ligue a TV"*, *"SARA, desliga a televisão"* | Envia `tv:power` apenas quando o estado na memória diverge do pedido. |
 | Apps na TV | *"SARA, coloca no YouTube"*, *"Abrir Netflix"*, *"Abrir Prime"*, *"Tela inicial"* | Garante a TV ligada antes de enviar `tv:youtube`, `netflix`, `prime` ou `home`. |
 | Busca no YouTube | *"SARA, pesquisar música relaxante no YouTube"* | Liga a TV se preciso, abre o YouTube se não estiver ativo e envia `tv:type:180:<termo>`. |
@@ -103,6 +106,14 @@ Antes de acender, apagar ou configurar temporizador, `syncNodeViaBle('bocal')` l
 | Impressora 3D | *"Iniciar impressão PLA"*, *"Iniciar PETG"*, *"Avançar etapa da impressora"*, *"Adicionar 30 segundos"*, *"Desligar impressora"* | Checa `status` real da tomada 3D e envia `start:...`, `next`, `add:<sec>`, `on` ou `off` conforme o estado atual. |
 | Luz e Bocal | *"Acende a luz"*, *"Apagar lâmpada"*, *"Timer na luz de 5 minutos"* | Checa `status` do bocal e envia `on`, `off` ou `timer:<sec>`. |
 | Frases compostas | *"SARA, ligue a TV e coloque no YouTube e acende a luz e toca Evangelion"* | Executa cada intenção na sequência e junta tudo em uma única resposta falada. |
+
+## Seleção de voz TTS e estilos de fala
+
+Para evitar a voz padrão mais comum do sistema quando houver alternativas instaladas em `pt-BR`, `SaraVoicePlugin` (`listVoices` e `setVoiceConfig`) e `SaraVoiceController` aplicam uma pontuação automática nas vozes disponíveis:
+
+- No Android, o plugin prioriza variantes alternativas `pt-BR` (como vozes `pte`, `ptf`, `ptg`, `ptd` ou motores de outro fabricante como Samsung) e penaliza a voz padrão `afs-local` do Google.
+- No navegador, o controlador prioriza vozes `pt-BR` naturais ou de outro provedor antes da voz padrão do Google.
+- O painel **Voz da SARA** permite escolher manualmente entre as vozes detectadas no aparelho e selecionar um estilo de tom e velocidade (`SARA_VOICE_PROFILES`: `sara_warm` com `pitch=1.12, rate=1.06`, `sara_clear`, `sara_calm` ou `system`), salvando a preferência em `localStorage` (`smartlab_sara_voice_v1`).
 
 ## Exigência de internet, controle de eco e permissões
 

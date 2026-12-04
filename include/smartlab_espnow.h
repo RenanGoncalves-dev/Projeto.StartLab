@@ -11,7 +11,8 @@ enum SmartLabNodeRole : uint8_t {
   SL_ROLE_TV_BUZZER = 1,
   SL_ROLE_TOMADA_3D = 2,
   SL_ROLE_BOCAL = 3,
-  SL_ROLE_SCANNER = 4
+  SL_ROLE_SCANNER = 4,
+  SL_ROLE_CENTRAL = 5
 };
 
 enum SmartLabPacketType : uint8_t {
@@ -27,6 +28,7 @@ struct SmartLabMacInfo {
   char cArray[40];
 };
 
+// Pacote v1 (154 bytes) mantido para compatibilidade com placas ja gravadas
 struct __attribute__((packed)) SmartLabEspNowPacket {
   uint8_t magic[2];
   uint8_t version;
@@ -37,14 +39,30 @@ struct __attribute__((packed)) SmartLabEspNowPacket {
   char payload[128];
 };
 
+// Pacote v2 (244 bytes <= 250B do ESP-NOW) com sequencia para correlacao de ACK
+struct __attribute__((packed)) SmartLabEspNowPacketV2 {
+  uint8_t magic[2];
+  uint8_t version;
+  uint8_t type;
+  uint8_t role;
+  uint8_t channel;
+  uint16_t seq;
+  char nodeName[20];
+  char payload[216];
+};
+
 struct SmartLabPeer {
   bool used;
   uint8_t mac[6];
   char macStr[18];
   char macArray[40];
   uint8_t role;
+  uint8_t protocolVersion;
+  uint16_t lastAckSeq;
+  uint32_t lastAckMs;
   char name[20];
   char status[96];
+  char lastAck[216];
   uint32_t lastSeenMs;
 };
 
@@ -52,12 +70,18 @@ typedef void (*SmartLabEspNowCmdCallback)(const char* cmd, char* replyOut, size_
 typedef void (*SmartLabEspNowStatusProvider)(char* statusOut, size_t statusSize);
 
 constexpr size_t SL_MAX_PEERS = 8;
-constexpr size_t SL_RX_QUEUE_CAP = 4;
+constexpr size_t SL_RX_QUEUE_CAP = 8;
 constexpr uint8_t SL_BROADCAST_MAC[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 
 struct SmartLabQueuedRx {
   uint8_t mac[6];
-  SmartLabEspNowPacket pkt;
+  uint8_t protocolVersion;
+  uint16_t seq;
+  uint8_t type;
+  uint8_t role;
+  uint8_t channel;
+  char nodeName[20];
+  char payload[216];
 };
 
 static SmartLabPeer slPeers[SL_MAX_PEERS] = {};
@@ -78,6 +102,7 @@ inline const char* smartlabRoleName(uint8_t role) {
     case SL_ROLE_TOMADA_3D: return "tomada_3d";
     case SL_ROLE_BOCAL:     return "bocal";
     case SL_ROLE_SCANNER:   return "scanner";
+    case SL_ROLE_CENTRAL:   return "central";
     default:                return "unknown";
   }
 }
@@ -154,7 +179,7 @@ inline uint8_t smartlabGetWifiChannel() {
   return 0;
 }
 
-inline void slUpsertPeer(const uint8_t mac[6], uint8_t role, const char* name, const char* status) {
+inline SmartLabPeer* slUpsertPeer(const uint8_t mac[6], uint8_t role, const char* name, const char* status, uint8_t protoVersion = 1) {
   int freeIdx = -1;
   int oldestIdx = 0;
   uint32_t oldestMs = slPeers[0].lastSeenMs;
@@ -162,12 +187,15 @@ inline void slUpsertPeer(const uint8_t mac[6], uint8_t role, const char* name, c
   for (size_t i = 0; i < SL_MAX_PEERS; ++i) {
     if (slPeers[i].used && memcmp(slPeers[i].mac, mac, 6) == 0) {
       slPeers[i].role = role;
+      if (protoVersion > slPeers[i].protocolVersion) {
+        slPeers[i].protocolVersion = protoVersion;
+      }
       snprintf(slPeers[i].name, sizeof(slPeers[i].name), "%s", name ? name : "");
       if (status && status[0] != '\0') {
         snprintf(slPeers[i].status, sizeof(slPeers[i].status), "%s", status);
       }
       slPeers[i].lastSeenMs = millis();
-      return;
+      return &slPeers[i];
     }
     if (!slPeers[i].used && freeIdx < 0) {
       freeIdx = static_cast<int>(i);
@@ -179,32 +207,62 @@ inline void slUpsertPeer(const uint8_t mac[6], uint8_t role, const char* name, c
   }
 
   int slot = (freeIdx >= 0) ? freeIdx : oldestIdx;
+  memset(&slPeers[slot], 0, sizeof(slPeers[slot]));
   slPeers[slot].used = true;
   memcpy(slPeers[slot].mac, mac, 6);
   smartlabFormatMac(mac, slPeers[slot].macStr, sizeof(slPeers[slot].macStr),
                     slPeers[slot].macArray, sizeof(slPeers[slot].macArray));
   slPeers[slot].role = role;
+  slPeers[slot].protocolVersion = (protoVersion >= 1) ? protoVersion : 1;
   snprintf(slPeers[slot].name, sizeof(slPeers[slot].name), "%s", name ? name : "");
   snprintf(slPeers[slot].status, sizeof(slPeers[slot].status), "%s", status ? status : "");
   slPeers[slot].lastSeenMs = millis();
+  return &slPeers[slot];
 }
 
 inline void onEspNowRecv(const uint8_t* mac, const uint8_t* data, int len) {
-  if (!mac || !data || len != static_cast<int>(sizeof(SmartLabEspNowPacket))) {
+  if (!mac || !data) return;
+
+  SmartLabQueuedRx queued = {};
+  memcpy(queued.mac, mac, 6);
+
+  if (len == static_cast<int>(sizeof(SmartLabEspNowPacketV2))) {
+    SmartLabEspNowPacketV2 v2;
+    memcpy(&v2, data, sizeof(v2));
+    if (v2.magic[0] != 'S' || v2.magic[1] != 'L' || v2.version != 2) {
+      return;
+    }
+    queued.protocolVersion = 2;
+    queued.seq = v2.seq;
+    queued.type = v2.type;
+    queued.role = v2.role;
+    queued.channel = v2.channel;
+    snprintf(queued.nodeName, sizeof(queued.nodeName), "%.*s",
+             static_cast<int>(sizeof(v2.nodeName)), v2.nodeName);
+    snprintf(queued.payload, sizeof(queued.payload), "%.*s",
+             static_cast<int>(sizeof(v2.payload)), v2.payload);
+  } else if (len == static_cast<int>(sizeof(SmartLabEspNowPacket))) {
+    SmartLabEspNowPacket v1;
+    memcpy(&v1, data, sizeof(v1));
+    if (v1.magic[0] != 'S' || v1.magic[1] != 'L' || v1.version != 1) {
+      return;
+    }
+    queued.protocolVersion = 1;
+    queued.seq = 0;
+    queued.type = v1.type;
+    queued.role = v1.role;
+    queued.channel = v1.channel;
+    snprintf(queued.nodeName, sizeof(queued.nodeName), "%.*s",
+             static_cast<int>(sizeof(v1.nodeName)), v1.nodeName);
+    snprintf(queued.payload, sizeof(queued.payload), "%.*s",
+             static_cast<int>(sizeof(v1.payload)), v1.payload);
+  } else {
     return;
   }
-  SmartLabEspNowPacket incoming;
-  memcpy(&incoming, data, sizeof(incoming));
-  if (incoming.magic[0] != 'S' || incoming.magic[1] != 'L' || incoming.version != 1) {
-    return;
-  }
-  incoming.nodeName[sizeof(incoming.nodeName) - 1] = '\0';
-  incoming.payload[sizeof(incoming.payload) - 1] = '\0';
 
   portENTER_CRITICAL(&slEspNowMux);
   if (slRxCount < SL_RX_QUEUE_CAP) {
-    memcpy(slRxQueue[slRxTail].mac, mac, 6);
-    slRxQueue[slRxTail].pkt = incoming;
+    slRxQueue[slRxTail] = queued;
     slRxTail = (slRxTail + 1) % SL_RX_QUEUE_CAP;
     slRxCount++;
   }
@@ -223,9 +281,25 @@ inline bool smartlabEspNowEnsurePeer(const uint8_t mac[6]) {
   return esp_now_add_peer(&peerInfo) == ESP_OK;
 }
 
-inline bool slEspNowSendPacket(const uint8_t targetMac[6], SmartLabPacketType type, const char* payload) {
+inline bool smartlabEspNowSendPacketEx(const uint8_t targetMac[6], SmartLabPacketType type, const char* payload, uint16_t seq, uint8_t protoVersion) {
   if (!slEspNowReady || !targetMac) return false;
   if (!smartlabEspNowEnsurePeer(targetMac)) return false;
+
+  if (protoVersion >= 2) {
+    SmartLabEspNowPacketV2 pkt = {};
+    pkt.magic[0] = 'S';
+    pkt.magic[1] = 'L';
+    pkt.version = 2;
+    pkt.type = static_cast<uint8_t>(type);
+    pkt.role = slSelfRole;
+    pkt.channel = smartlabGetWifiChannel();
+    pkt.seq = seq;
+    snprintf(pkt.nodeName, sizeof(pkt.nodeName), "%s", slSelfName);
+    if (payload) {
+      snprintf(pkt.payload, sizeof(pkt.payload), "%s", payload);
+    }
+    return esp_now_send(targetMac, reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt)) == ESP_OK;
+  }
 
   SmartLabEspNowPacket pkt = {};
   pkt.magic[0] = 'S';
@@ -238,12 +312,21 @@ inline bool slEspNowSendPacket(const uint8_t targetMac[6], SmartLabPacketType ty
   if (payload) {
     snprintf(pkt.payload, sizeof(pkt.payload), "%s", payload);
   }
-
   return esp_now_send(targetMac, reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt)) == ESP_OK;
+}
+
+inline bool slEspNowSendPacket(const uint8_t targetMac[6], SmartLabPacketType type, const char* payload) {
+  return smartlabEspNowSendPacketEx(targetMac, type, payload, 0, 1);
 }
 
 inline bool smartlabEspNowBroadcastDiscover() {
   return slEspNowSendPacket(SL_BROADCAST_MAC, SL_PKT_DISCOVER, "discover");
+}
+
+inline bool smartlabEspNowBroadcastDiscoverDual() {
+  bool okV2 = smartlabEspNowSendPacketEx(SL_BROADCAST_MAC, SL_PKT_DISCOVER, "discover", 0, 2);
+  bool okV1 = smartlabEspNowSendPacketEx(SL_BROADCAST_MAC, SL_PKT_DISCOVER, "discover", 0, 1);
+  return okV2 || okV1;
 }
 
 inline bool smartlabEspNowBroadcastAnnounce(const char* status) {
@@ -252,6 +335,31 @@ inline bool smartlabEspNowBroadcastAnnounce(const char* status) {
 
 inline bool smartlabEspNowSendCommand(const uint8_t targetMac[6], const char* cmd) {
   return slEspNowSendPacket(targetMac, SL_PKT_CMD, cmd);
+}
+
+inline bool smartlabEspNowSendCommandWithSeq(const uint8_t targetMac[6], const char* cmd, uint16_t seq, uint8_t protoVersion) {
+  return smartlabEspNowSendPacketEx(targetMac, SL_PKT_CMD, cmd, seq, protoVersion);
+}
+
+inline const SmartLabPeer* smartlabEspNowFindPeerByRole(uint8_t role) {
+  const SmartLabPeer* best = nullptr;
+  for (size_t i = 0; i < SL_MAX_PEERS; ++i) {
+    if (!slPeers[i].used || slPeers[i].role != role) continue;
+    if (!best || slPeers[i].lastSeenMs > best->lastSeenMs) {
+      best = &slPeers[i];
+    }
+  }
+  return best;
+}
+
+inline const SmartLabPeer* smartlabEspNowFindPeerByMac(const uint8_t mac[6]) {
+  if (!mac) return nullptr;
+  for (size_t i = 0; i < SL_MAX_PEERS; ++i) {
+    if (slPeers[i].used && memcmp(slPeers[i].mac, mac, 6) == 0) {
+      return &slPeers[i];
+    }
+  }
+  return nullptr;
 }
 
 inline bool smartlabEspNowInit(SmartLabNodeRole role, const char* nodeName) {
@@ -299,35 +407,41 @@ inline void smartlabEspNowPoll(SmartLabEspNowCmdCallback cmdCallback, SmartLabEs
 
     if (!hasItem) break;
 
-    if (item.pkt.type == SL_PKT_DISCOVER) {
-      slUpsertPeer(item.mac, item.pkt.role, item.pkt.nodeName, "discover");
+    if (item.type == SL_PKT_DISCOVER) {
+      slUpsertPeer(item.mac, item.role, item.nodeName, "discover", item.protocolVersion);
       char statusBuf[96] = "online";
       if (statusProvider) {
         statusProvider(statusBuf, sizeof(statusBuf));
       }
-      slEspNowSendPacket(item.mac, SL_PKT_ANNOUNCE, statusBuf);
-    } else if (item.pkt.type == SL_PKT_ANNOUNCE) {
-      slUpsertPeer(item.mac, item.pkt.role, item.pkt.nodeName, item.pkt.payload);
+      smartlabEspNowSendPacketEx(item.mac, SL_PKT_ANNOUNCE, statusBuf, item.seq, item.protocolVersion);
+    } else if (item.type == SL_PKT_ANNOUNCE) {
+      slUpsertPeer(item.mac, item.role, item.nodeName, item.payload, item.protocolVersion);
       if (Serial) {
         char macStr[18];
         smartlabFormatMac(item.mac, macStr, sizeof(macStr), nullptr, 0);
-        Serial.printf("[ESPNOW] Peer ativo: %s | %s (%s) | %s\n",
-                      macStr, item.pkt.nodeName, smartlabRoleName(item.pkt.role), item.pkt.payload);
+        Serial.printf("[ESPNOW] Peer ativo: %s | %s (%s v%u) | %s\n",
+                      macStr, item.nodeName, smartlabRoleName(item.role),
+                      static_cast<unsigned>(item.protocolVersion), item.payload);
       }
-    } else if (item.pkt.type == SL_PKT_CMD) {
-      slUpsertPeer(item.mac, item.pkt.role, item.pkt.nodeName, nullptr);
-      char replyBuf[128] = "{\"ok\":false,\"message\":\"Sem handler\"}";
+    } else if (item.type == SL_PKT_CMD) {
+      slUpsertPeer(item.mac, item.role, item.nodeName, nullptr, item.protocolVersion);
+      char replyBuf[216] = "{\"ok\":false,\"message\":\"Sem handler\"}";
       if (cmdCallback) {
-        cmdCallback(item.pkt.payload, replyBuf, sizeof(replyBuf));
+        cmdCallback(item.payload, replyBuf, sizeof(replyBuf));
       }
-      slEspNowSendPacket(item.mac, SL_PKT_ACK, replyBuf);
-    } else if (item.pkt.type == SL_PKT_ACK) {
-      slUpsertPeer(item.mac, item.pkt.role, item.pkt.nodeName, item.pkt.payload);
+      smartlabEspNowSendPacketEx(item.mac, SL_PKT_ACK, replyBuf, item.seq, item.protocolVersion);
+    } else if (item.type == SL_PKT_ACK) {
+      SmartLabPeer* peer = slUpsertPeer(item.mac, item.role, item.nodeName, item.payload, item.protocolVersion);
+      if (peer) {
+        peer->lastAckSeq = item.seq;
+        peer->lastAckMs = millis();
+        snprintf(peer->lastAck, sizeof(peer->lastAck), "%s", item.payload);
+      }
       if (Serial) {
         char macStr[18];
         smartlabFormatMac(item.mac, macStr, sizeof(macStr), nullptr, 0);
-        Serial.printf("[ESPNOW] ACK de %s (%s): %s\n",
-                      macStr, item.pkt.nodeName, item.pkt.payload);
+        Serial.printf("[ESPNOW] ACK de %s (%s seq=%u): %s\n",
+                      macStr, item.nodeName, static_cast<unsigned>(item.seq), item.payload);
       }
     }
   }
@@ -345,7 +459,7 @@ inline size_t smartlabEspNowGetPeers(const SmartLabPeer** outList, size_t maxCou
 
 inline void smartlabEspNowPeersToJson(String& out, const char* selfStatus) {
   out = "";
-  out.reserve(512);
+  out.reserve(768);
   out += "{\"ok\":true,\"self\":{\"mac\":\"";
   out += slSelfMac.str;
   out += "\",\"macBytes\":\"";
@@ -367,6 +481,7 @@ inline void smartlabEspNowPeersToJson(String& out, const char* selfStatus) {
     if (!first) out += ',';
     first = false;
     uint32_t ageSec = (now - slPeers[i].lastSeenMs) / 1000UL;
+    bool online = ageSec <= 45UL;
     out += "{\"mac\":\"";
     out += slPeers[i].macStr;
     out += "\",\"macBytes\":\"";
@@ -379,6 +494,12 @@ inline void smartlabEspNowPeersToJson(String& out, const char* selfStatus) {
     slAppendJsonEscaped(out, slPeers[i].status);
     out += "\",\"ageSec\":";
     out += String(ageSec);
+    out += ",\"proto\":";
+    out += String(slPeers[i].protocolVersion);
+    out += ",\"online\":";
+    out += (online ? "true" : "false");
+    out += ",\"lastAckMs\":";
+    out += String(slPeers[i].lastAckMs);
     out += '}';
   }
   out += "]}";
@@ -387,7 +508,7 @@ inline void smartlabEspNowPeersToJson(String& out, const char* selfStatus) {
 inline bool smartlabHandleMeshCommand(const char* cmd, const char* selfStatus, String& replyOut) {
   if (!cmd) return false;
   if (strcmp(cmd, "mesh:discover") == 0) {
-    smartlabEspNowBroadcastDiscover();
+    smartlabEspNowBroadcastDiscoverDual();
     smartlabEspNowPeersToJson(replyOut, selfStatus);
     return true;
   }

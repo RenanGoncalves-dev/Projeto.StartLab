@@ -6,6 +6,7 @@ Conjunto de firmwares para ESP32 e ESP32-C3, painéis web locais e aplicativo An
 
 | Ambiente (`platformio.ini`) | Placa | Pasta | Hardware e função |
 | :--- | :--- | :--- | :--- |
+| `central_espnow` | `esp32dev` | [src/central_espnow/](src/central_espnow/) | Central ESP-NOW + BLE + Wi-Fi Hub com descoberta de nós, roteamento por papel/MAC, retorno de ACK e cenas locais. |
 | `controle_tv` | `esp32dev` | [src/controle_tv/](src/controle_tv/) | Controle IR Philips (`RC5`/`RC6`/`NEC`) no GPIO 4, buzzer no GPIO 23, servidor HTTP, BLE (`SmartLab-TV`) e ESP-NOW. |
 | `tomada_inteligente` | `esp32-c3-devkitm-1` | [src/tomada_inteligente/](src/tomada_inteligente/) | Relé no GPIO 0 (Active-LOW) para impressora 3D, com etapas de impressão, pós-calibração e resfriamento, BLE (`SmartLab-Tomada`) e ESP-NOW. |
 | `bocal_lampada` | `esp32-c3-devkitm-1` | [src/bocal_lampada/](src/bocal_lampada/) | Relé no GPIO 0 (Active-LOW) para lâmpada com timer automático, BLE (`SmartLab-Bocal`) e ESP-NOW. |
@@ -19,6 +20,7 @@ Os headers compartilhados ficam em [include/smartlab_ble.h](include/smartlab_ble
 
 - Painéis HTML diretos por HTTP: [controle.html](controle.html), [tomada.html](tomada.html) e [bocal_lampada.html](bocal_lampada.html).
 - Aplicativo unificado (Laravel 11, Vite e Capacitor Android) com controle BLE, Wi-Fi, ponte ESP-NOW e assistente de voz **SARA**: [smartlab-app/README.md](smartlab-app/README.md).
+- Novo monorepo v2 (`smartlab-v2/`) com API Fastify/Prisma, app React PWA/Capacitor + SARA e geração versionada de APKs (`npm run apk:debug`): [smartlab-v2/README.md](smartlab-v2/README.md).
 - Arquitetura e comandos da assistente de voz: [smartlab-app/SARA_IA_DOCS.md](smartlab-app/SARA_IA_DOCS.md).
 
 ## Como compilar os firmwares

@@ -533,6 +533,16 @@ static void executeTvUnifiedCommand(const char* cmd, String& replyOut) {
 }
 
 static void onTvEspNowCmd(const char* cmd, char* replyOut, size_t replySize) {
+  if (cmd && strcmp(cmd, "status") == 0) {
+    char escProfile[40];
+    char escSignal[44];
+    jsonEscapeTo(getProfileLabel(activeProfile, activeNecSub), escProfile, sizeof(escProfile));
+    jsonEscapeTo(lastSignalSummary, escSignal, sizeof(escSignal));
+    snprintf(replyOut, replySize,
+             "{\"ok\":true,\"profile\":%u,\"profileName\":\"%s\",\"lastSignal\":\"%s\"}",
+             activeProfile, escProfile, escSignal);
+    return;
+  }
   String reply;
   executeTvUnifiedCommand(cmd, reply);
   snprintf(replyOut, replySize, "%s", reply.c_str());

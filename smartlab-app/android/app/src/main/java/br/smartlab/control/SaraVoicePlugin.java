@@ -16,6 +16,7 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -26,7 +27,11 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 @CapacitorPlugin(
@@ -45,6 +50,12 @@ public class SaraVoicePlugin extends Plugin {
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private boolean ttsInitializing = false;
+    private final List<Runnable> ttsReadyCallbacks = new ArrayList<>();
+
+    private String preferredVoiceName = "auto";
+    private float ttsPitch = 1.12f;
+    private float ttsRate = 1.06f;
+    private String activeVoiceName = "";
 
     private PluginCall pendingSpeakCall;
     private String pendingSpeakText;
@@ -285,11 +296,181 @@ public class SaraVoicePlugin extends Plugin {
         });
     }
 
+    private float clampFloat(float value, float min, float max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    private int scoreVoice(Voice voice, String defaultVoiceName, boolean online) {
+        if (voice == null || voice.getLocale() == null) return Integer.MIN_VALUE;
+        if (!"pt".equalsIgnoreCase(voice.getLocale().getLanguage())) return Integer.MIN_VALUE;
+
+        Set<String> features = voice.getFeatures();
+        if (features != null && features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) {
+            return Integer.MIN_VALUE;
+        }
+        if (voice.isNetworkConnectionRequired() && !online) {
+            return Integer.MIN_VALUE;
+        }
+
+        int score = 0;
+        if ("BR".equalsIgnoreCase(voice.getLocale().getCountry())) {
+            score += 60;
+        }
+        int quality = voice.getQuality();
+        if (quality >= Voice.QUALITY_VERY_HIGH) {
+            score += 25;
+        } else if (quality >= Voice.QUALITY_HIGH) {
+            score += 15;
+        }
+
+        String name = voice.getName() != null ? voice.getName().toLowerCase(Locale.ROOT) : "";
+        if (name.contains("pte") || name.contains("ptf")) {
+            score += 35;
+        } else if (name.contains("ptg") || name.contains("ptd")) {
+            score += 25;
+        }
+        if (!name.contains("google") && (name.contains("smt") || name.contains("samsung"))) {
+            score += 30;
+        }
+        if (voice.isNetworkConnectionRequired()) {
+            score += 15;
+        }
+        if (defaultVoiceName != null && defaultVoiceName.equals(voice.getName())) {
+            score -= 40;
+        }
+        if (name.contains("afs-local")) {
+            score -= 35;
+        } else if (name.contains("afs")) {
+            score -= 15;
+        }
+        return score;
+    }
+
+    private void selectBestPtBrVoice(String requestedName) {
+        if (tts == null) return;
+        Set<Voice> allVoices;
+        try {
+            allVoices = tts.getVoices();
+        } catch (Exception ignored) {
+            allVoices = null;
+        }
+
+        if (allVoices == null || allVoices.isEmpty()) {
+            int langRes = tts.setLanguage(Locale.forLanguageTag("pt-BR"));
+            if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts.setLanguage(Locale.getDefault());
+            }
+            activeVoiceName = "";
+            return;
+        }
+
+        String wanted = requestedName != null ? requestedName.trim() : "";
+        if (!wanted.isEmpty() && !"auto".equalsIgnoreCase(wanted)) {
+            for (Voice v : allVoices) {
+                if (wanted.equals(v.getName())) {
+                    tts.setVoice(v);
+                    activeVoiceName = v.getName();
+                    return;
+                }
+            }
+        }
+
+        Voice defaultVoice = null;
+        try {
+            defaultVoice = tts.getDefaultVoice();
+        } catch (Exception ignored) {}
+        String defaultVoiceName = defaultVoice != null ? defaultVoice.getName() : "";
+        boolean online = isOnline();
+
+        Voice bestVoice = null;
+        int bestScore = Integer.MIN_VALUE;
+        for (Voice v : allVoices) {
+            int score = scoreVoice(v, defaultVoiceName, online);
+            if (score > bestScore) {
+                bestScore = score;
+                bestVoice = v;
+            }
+        }
+
+        if (bestVoice != null) {
+            tts.setVoice(bestVoice);
+            activeVoiceName = bestVoice.getName();
+        } else {
+            tts.setLanguage(Locale.forLanguageTag("pt-BR"));
+            activeVoiceName = "";
+        }
+    }
+
+    private void flushTtsCallbacks() {
+        List<Runnable> callbacks = new ArrayList<>(ttsReadyCallbacks);
+        ttsReadyCallbacks.clear();
+        for (Runnable cb : callbacks) {
+            cb.run();
+        }
+    }
+
+    private void ensureTtsInitialized(Runnable onReady) {
+        if (ttsReady && tts != null) {
+            if (onReady != null) onReady.run();
+            return;
+        }
+        if (onReady != null) {
+            ttsReadyCallbacks.add(onReady);
+        }
+        if (ttsInitializing) {
+            return;
+        }
+
+        ttsInitializing = true;
+        tts = new TextToSpeech(getContext().getApplicationContext(), status -> {
+            mainHandler.post(() -> {
+                ttsInitializing = false;
+                if (status == TextToSpeech.SUCCESS && tts != null) {
+                    int langRes = tts.setLanguage(Locale.forLanguageTag("pt-BR"));
+                    if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        tts.setLanguage(Locale.getDefault());
+                    }
+                    tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                        @Override
+                        public void onStart(String utteranceId) {}
+
+                        @Override
+                        public void onDone(String utteranceId) {
+                            finishSpeakCall(utteranceId);
+                        }
+
+                        @Override
+                        @SuppressWarnings("deprecation")
+                        public void onError(String utteranceId) {
+                            finishSpeakCall(utteranceId);
+                        }
+
+                        @Override
+                        public void onError(String utteranceId, int errorCode) {
+                            finishSpeakCall(utteranceId);
+                        }
+                    });
+                    ttsReady = true;
+                    selectBestPtBrVoice(preferredVoiceName);
+                } else {
+                    ttsReady = false;
+                }
+                flushTtsCallbacks();
+            });
+        });
+    }
+
     private void triggerTtsSpeak(String text) {
         if (tts == null || !ttsReady) {
             finishSpeakCall(null);
             return;
         }
+        ttsPitch = clampFloat(ttsPitch, 0.6f, 1.6f);
+        ttsRate = clampFloat(ttsRate, 0.6f, 1.6f);
+        selectBestPtBrVoice(preferredVoiceName);
+        tts.setPitch(ttsPitch);
+        tts.setSpeechRate(ttsRate);
+
         String utteranceId = UUID.randomUUID().toString();
         pendingUtteranceId = utteranceId;
 
@@ -307,14 +488,100 @@ public class SaraVoicePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void listVoices(PluginCall call) {
+        mainHandler.post(() -> ensureTtsInitialized(() -> {
+            JSArray arr = new JSArray();
+            if (ttsReady && tts != null) {
+                Set<Voice> allVoices = null;
+                try {
+                    allVoices = tts.getVoices();
+                } catch (Exception ignored) {}
+                Voice defaultVoice = null;
+                try {
+                    defaultVoice = tts.getDefaultVoice();
+                } catch (Exception ignored) {}
+                String defaultVoiceName = defaultVoice != null ? defaultVoice.getName() : "";
+                boolean online = isOnline();
+
+                if (allVoices != null) {
+                    List<Voice> ptVoices = new ArrayList<>();
+                    for (Voice v : allVoices) {
+                        if (scoreVoice(v, defaultVoiceName, online) > Integer.MIN_VALUE) {
+                            ptVoices.add(v);
+                        }
+                    }
+                    Collections.sort(ptVoices, Comparator.comparingInt(
+                        (Voice v) -> scoreVoice(v, defaultVoiceName, online)
+                    ).reversed());
+
+                    for (Voice v : ptVoices) {
+                        JSObject item = new JSObject();
+                        item.put("name", v.getName());
+                        item.put("locale", v.getLocale().toLanguageTag());
+                        item.put("quality", v.getQuality());
+                        item.put("network", v.isNetworkConnectionRequired());
+                        item.put("isDefault", defaultVoiceName.equals(v.getName()));
+                        arr.put(item);
+                    }
+                }
+            }
+            JSObject ret = new JSObject();
+            ret.put("voices", arr);
+            ret.put("activeVoice", activeVoiceName);
+            call.resolve(ret);
+        }));
+    }
+
+    @PluginMethod
+    public void setVoiceConfig(PluginCall call) {
+        String voiceName = call.getString("voiceName", null);
+        Double pitch = call.getDouble("pitch", null);
+        Double rate = call.getDouble("rate", null);
+
+        mainHandler.post(() -> {
+            if (voiceName != null && !voiceName.trim().isEmpty()) {
+                preferredVoiceName = voiceName.trim();
+            }
+            if (pitch != null) {
+                ttsPitch = clampFloat(pitch.floatValue(), 0.6f, 1.6f);
+            }
+            if (rate != null) {
+                ttsRate = clampFloat(rate.floatValue(), 0.6f, 1.6f);
+            }
+            if (ttsReady && tts != null) {
+                selectBestPtBrVoice(preferredVoiceName);
+                tts.setPitch(ttsPitch);
+                tts.setSpeechRate(ttsRate);
+            }
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("activeVoice", activeVoiceName);
+            call.resolve(ret);
+        });
+    }
+
+    @PluginMethod
     public void speak(PluginCall call) {
         String text = call.getString("text", "");
         if (text == null || text.trim().isEmpty()) {
             call.resolve();
             return;
         }
+        String voiceName = call.getString("voiceName", null);
+        Double pitch = call.getDouble("pitch", null);
+        Double rate = call.getDouble("rate", null);
 
         mainHandler.post(() -> {
+            if (voiceName != null && !voiceName.trim().isEmpty()) {
+                preferredVoiceName = voiceName.trim();
+            }
+            if (pitch != null) {
+                ttsPitch = clampFloat(pitch.floatValue(), 0.6f, 1.6f);
+            }
+            if (rate != null) {
+                ttsRate = clampFloat(rate.floatValue(), 0.6f, 1.6f);
+            }
+
             if (pendingSpeakCall != null) {
                 pendingSpeakCall.resolve();
                 pendingSpeakCall = null;
@@ -322,53 +589,14 @@ public class SaraVoicePlugin extends Plugin {
             pendingSpeakCall = call;
             pendingSpeakText = text.trim();
 
-            if (ttsReady && tts != null) {
-                triggerTtsSpeak(pendingSpeakText);
-                return;
-            }
-            if (ttsInitializing) {
-                return;
-            }
-
-            ttsInitializing = true;
-            tts = new TextToSpeech(getContext().getApplicationContext(), status -> {
-                mainHandler.post(() -> {
-                    ttsInitializing = false;
-                    if (status == TextToSpeech.SUCCESS && tts != null) {
-                        int langRes = tts.setLanguage(Locale.forLanguageTag("pt-BR"));
-                        if (langRes == TextToSpeech.LANG_MISSING_DATA || langRes == TextToSpeech.LANG_NOT_SUPPORTED) {
-                            tts.setLanguage(Locale.getDefault());
-                        }
-                        tts.setSpeechRate(1.02f);
-                        tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                            @Override
-                            public void onStart(String utteranceId) {}
-
-                            @Override
-                            public void onDone(String utteranceId) {
-                                finishSpeakCall(utteranceId);
-                            }
-
-                            @Override
-                            @SuppressWarnings("deprecation")
-                            public void onError(String utteranceId) {
-                                finishSpeakCall(utteranceId);
-                            }
-
-                            @Override
-                            public void onError(String utteranceId, int errorCode) {
-                                finishSpeakCall(utteranceId);
-                            }
-                        });
-                        ttsReady = true;
-                        if (pendingSpeakText != null) {
-                            triggerTtsSpeak(pendingSpeakText);
-                        }
-                    } else {
-                        ttsReady = false;
-                        finishSpeakCall(null);
-                    }
-                });
+            ensureTtsInitialized(() -> {
+                if (!ttsReady || tts == null) {
+                    finishSpeakCall(null);
+                    return;
+                }
+                if (pendingSpeakText != null) {
+                    triggerTtsSpeak(pendingSpeakText);
+                }
             });
         });
     }

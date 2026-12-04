@@ -246,7 +246,7 @@
         </div>
         <div class="hint-box">
           Reconhecimento de voz online em português, com resposta falada e controle por Bluetooth (BLE).
-          <small>Exemplos: "SARA, ligue a TV e coloque no YouTube", "tocar Evangelion no buzzer", "iniciar ciclo PLA".</small>
+          <small>Exemplos: "Quem é você?", "O que você é capaz de fazer?", "SARA, ligue a TV e coloque no YouTube", "iniciar ciclo PLA".</small>
         </div>
 
         <button type="button" id="saraTalkBtn" class="btn btn-primary">Falar com a SARA</button>
@@ -264,6 +264,23 @@
           <input id="saraTextInput" type="text" aria-label="Comando de texto para a SARA" placeholder="Testar comando por texto (ex: coloca no youtube)">
           <button type="button" id="saraTextSendBtn" class="btn btn-primary">Enviar</button>
         </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">Voz da SARA</div>
+        <div class="wifi-hosts">
+          <div class="wifi-row">
+            <label for="saraVoiceSelect">Voz do aparelho (pt-BR)</label>
+            <select id="saraVoiceSelect">
+              <option value="auto">Automática (alternativa à padrão)</option>
+            </select>
+          </div>
+          <div class="wifi-row">
+            <label for="saraVoiceProfile">Estilo da voz</label>
+            <select id="saraVoiceProfile"></select>
+          </div>
+        </div>
+        <button type="button" id="saraVoiceTestBtn" class="btn">Testar voz da SARA</button>
       </div>
 
       <div class="card">

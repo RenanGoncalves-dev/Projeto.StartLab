@@ -1,6 +1,97 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
 const NativeSaraVoice = registerPlugin('SaraVoice');
+const VOICE_STORAGE_KEY = 'smartlab_sara_voice_v1';
+
+export const SARA_VOICE_PROFILES = [
+  { id: 'sara_warm', label: 'SARA Suave (padrão)', pitch: 1.12, rate: 1.06 },
+  { id: 'sara_clear', label: 'SARA Clara e rápida', pitch: 1.18, rate: 1.12 },
+  { id: 'sara_calm', label: 'SARA Grave e calma', pitch: 0.90, rate: 0.96 },
+  { id: 'system', label: 'Sem ajuste de tom', pitch: 1.00, rate: 1.00 },
+];
+
+const PROFILE_MAP = Object.fromEntries(SARA_VOICE_PROFILES.map((p) => [p.id, p]));
+
+function loadVoiceConfig() {
+  const fallback = { voiceName: 'auto', profileId: 'sara_warm' };
+  if (typeof localStorage === 'undefined') return fallback;
+  try {
+    const raw = localStorage.getItem(VOICE_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    const profileId = PROFILE_MAP[parsed.profileId] ? parsed.profileId : 'sara_warm';
+    const voiceName = typeof parsed.voiceName === 'string' && parsed.voiceName.trim()
+      ? parsed.voiceName.trim()
+      : 'auto';
+    return { voiceName, profileId };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveVoiceConfig(cfg) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(VOICE_STORAGE_KEY, JSON.stringify(cfg));
+  } catch {
+    // Ignora erro de quota
+  }
+}
+
+function formatAndroidVoiceLabel(v) {
+  const raw = String(v?.name || '');
+  const lower = raw.toLowerCase();
+  const suffix = raw.includes('#') ? raw.split('#').pop() : raw;
+  const qualityTxt = v.quality >= 400 ? 'alta' : 'padrão';
+  const netTxt = v.network ? 'online' : 'local';
+
+  if (lower.includes('pte')) return `BR Alternativa E (${netTxt}, ${qualityTxt})`;
+  if (lower.includes('ptf')) return `BR Alternativa F (${netTxt}, ${qualityTxt})`;
+  if (lower.includes('ptg')) return `BR Alternativa G (${netTxt}, ${qualityTxt})`;
+  if (lower.includes('ptd')) return `BR Alternativa D (${netTxt}, ${qualityTxt})`;
+  if (lower.includes('afs')) return `BR Padrão Google (${netTxt})`;
+  if (lower.includes('smt') || lower.includes('samsung')) return `BR Samsung (${suffix})`;
+  return `${suffix} (${v.locale || 'pt-BR'})`;
+}
+
+function scoreWebVoice(v) {
+  const lang = String(v?.lang || '').toLowerCase();
+  if (!lang.startsWith('pt')) return -1000;
+  const name = String(v?.name || '').toLowerCase();
+  let score = lang.includes('br') ? 60 : 10;
+  if (name.includes('natural') || name.includes('online')) score += 30;
+  if (/francisca|thalita|maria|luciana|vitoria|vitória|antonio|antônio/.test(name)) score += 25;
+  if (name.includes('microsoft')) score += 15;
+  if (name.includes('google')) score -= 35;
+  if (v.default) score -= 15;
+  return score;
+}
+
+function getWebVoicesAsync() {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return Promise.resolve([]);
+  }
+  const existing = window.speechSynthesis.getVoices();
+  if (existing && existing.length > 0) {
+    return Promise.resolve(existing);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (typeof window.speechSynthesis.removeEventListener === 'function') {
+        window.speechSynthesis.removeEventListener('voiceschanged', finish);
+      }
+      resolve(window.speechSynthesis.getVoices() || []);
+    };
+    const timer = setTimeout(finish, 400);
+    if (typeof window.speechSynthesis.addEventListener === 'function') {
+      window.speechSynthesis.addEventListener('voiceschanged', finish);
+    }
+  });
+}
 
 function isCapacitorNative() {
   if (Capacitor && typeof Capacitor.isNativePlatform === 'function') {
@@ -15,6 +106,72 @@ export class SaraVoiceController {
     this.listening = false;
     this.activeCancel = null;
     this.webRecognition = null;
+    this.voiceConfig = loadVoiceConfig();
+  }
+
+  getVoiceConfig() {
+    const profile = PROFILE_MAP[this.voiceConfig.profileId] || SARA_VOICE_PROFILES[0];
+    return {
+      voiceName: this.voiceConfig.voiceName,
+      profileId: profile.id,
+      pitch: profile.pitch,
+      rate: profile.rate,
+    };
+  }
+
+  async setVoiceConfig({ voiceName, profileId } = {}) {
+    if (typeof voiceName === 'string' && voiceName.trim()) {
+      this.voiceConfig.voiceName = voiceName.trim();
+    }
+    if (typeof profileId === 'string' && PROFILE_MAP[profileId]) {
+      this.voiceConfig.profileId = profileId;
+    }
+    saveVoiceConfig(this.voiceConfig);
+
+    const cfg = this.getVoiceConfig();
+    if (this.native) {
+      await NativeSaraVoice.setVoiceConfig({
+        voiceName: cfg.voiceName,
+        pitch: cfg.pitch,
+        rate: cfg.rate,
+      }).catch(() => {});
+    }
+    return cfg;
+  }
+
+  async listVoices() {
+    if (this.native) {
+      try {
+        const res = await NativeSaraVoice.listVoices();
+        const voices = Array.isArray(res?.voices) ? res.voices : [];
+        return {
+          activeVoice: res?.activeVoice || '',
+          voices: voices.map((v) => ({
+            name: v.name,
+            label: formatAndroidVoiceLabel(v),
+            locale: v.locale,
+            isDefault: Boolean(v.isDefault),
+          })),
+        };
+      } catch {
+        return { activeVoice: '', voices: [] };
+      }
+    }
+
+    const all = await getWebVoicesAsync();
+    const ptVoices = all
+      .filter((v) => String(v.lang || '').toLowerCase().startsWith('pt'))
+      .sort((a, b) => scoreWebVoice(b) - scoreWebVoice(a));
+
+    return {
+      activeVoice: ptVoices[0]?.name || '',
+      voices: ptVoices.map((v) => ({
+        name: v.name,
+        label: `${v.name} (${v.lang})`,
+        locale: v.lang,
+        isDefault: Boolean(v.default),
+      })),
+    };
   }
 
   async checkInternet() {
@@ -241,9 +398,16 @@ export class SaraVoiceController {
     // Pausa o microfone antes de falar para evitar que a SARA escute a si mesma
     await this.stopListening().catch(() => {});
 
+    const cfg = this.getVoiceConfig();
+
     if (this.native) {
       try {
-        await NativeSaraVoice.speak({ text: clean });
+        await NativeSaraVoice.speak({
+          text: clean,
+          voiceName: cfg.voiceName,
+          pitch: cfg.pitch,
+          rate: cfg.rate,
+        });
       } catch {
         // Nao bloqueia fluxo caso TTS falhe
       }
@@ -252,6 +416,19 @@ export class SaraVoiceController {
 
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       return;
+    }
+
+    const voices = await getWebVoicesAsync();
+    const ptVoices = voices
+      .filter((v) => String(v.lang || '').toLowerCase().startsWith('pt'))
+      .sort((a, b) => scoreWebVoice(b) - scoreWebVoice(a));
+
+    let chosenVoice = null;
+    if (cfg.voiceName && cfg.voiceName !== 'auto') {
+      chosenVoice = ptVoices.find((v) => v.name === cfg.voiceName) || null;
+    }
+    if (!chosenVoice && ptVoices.length > 0) {
+      chosenVoice = ptVoices[0];
     }
 
     await new Promise((resolve) => {
@@ -266,8 +443,10 @@ export class SaraVoiceController {
       try {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(clean);
-        utter.lang = 'pt-BR';
-        utter.rate = 1.02;
+        utter.lang = chosenVoice?.lang || 'pt-BR';
+        if (chosenVoice) utter.voice = chosenVoice;
+        utter.pitch = cfg.pitch;
+        utter.rate = cfg.rate;
         utter.onend = finish;
         utter.onerror = finish;
         window.speechSynthesis.speak(utter);

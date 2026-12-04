@@ -28,14 +28,25 @@ const RE_DIACRITICS = /[\u0300-\u036f]/g;
 const RE_PUNCT = /[!?.,;:]+/g;
 const RE_MULTI_SPACE = /\s+/g;
 const RE_WAKE = /\b(?:(?:oi|ola|ei|e ai|hey|fala)\s+)?(sara|saara|sarah|zara)\b/;
+const RE_SELF_SUBJECT = /\b(?:o que significa|significa o que|quem (?:e|eh) (?:a )?|quem criou (?:a )?|quem desenvolveu (?:a )?|quem fez (?:a )?|como funciona (?:a )?)\s*(sara|saara|sarah|zara)\b/;
 const RE_POLITE_PREFIX = /^(?:por favor|pode|poderia|quero que voce|me faz um favor)\s+/i;
 const RE_STEP_COUNT = /\b(\d+|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez)\b/;
 const RE_MIN_DURATION = /(\d+|um|uma|dois|duas|tres|quatro|cinco|dez|quinze|vinte|trinta)\s*(?:minuto|minutos|min)\b/;
 const RE_SEC_DURATION = /(\d+|um|uma|dois|duas|tres|quatro|cinco|dez|quinze|vinte|trinta)\s*(?:segundo|segundos|seg|s)\b/;
 const RE_YT_SEARCH = /\b(?:pesquis\w*|procur\w*|busc\w*)\s+(.+?)\s+(?:no|na)\s+youtube\b/;
+const RE_SINGLE_QUESTION = /\b(?:quem (?:e|eh) (?:voce|(?:a )?sara)|quem voce (?:e|eh)|o que voce (?:e|eh|faz|pode fazer|sabe fazer|consegue fazer)|qual (?:(?:e|eh) )?(?:o )?seu nome|o que (?:e|eh|significa) (?:a )?sara|que dia (?:e|eh) hoje|qual (?:(?:e|eh) )?(?:a )?data|que hora (?:e|eh)|que horas sao|como voce funciona|quem (?:te criou|criou (?:a )?sara|fez voce|te desenvolveu))\b/;
 const RE_COMPOUND_SPLIT = /\s+(?:e\s+depois|depois|e\s+entao|entao|e)\s+/;
 const RE_STATUS_QUERY = /\b(?:status|como estao|resumo|ta ligada|esta ligada|ta tocando|esta tocando|ta acesa|esta acesa)\b/;
 const RE_PING_QUERY = /^(?:voce esta ai|ta ai|responde|responda|me ouve)$/;
+const RE_CAPABILITIES_QUERY = /\b(?:o que voce (?:(?:e|eh) )?capaz de fazer|o que voce (?:faz|pode fazer|sabe fazer|consegue fazer)|quais (?:sao )?(?:os )?(?:seus )?comandos|comandos voce aceita|me ajuda|preciso de ajuda|ajuda)\b/;
+const RE_HOW_IT_WORKS_QUERY = /\b(?:como voce funciona|como funciona a sara|voce precisa de internet|voce usa internet|como voce controla)\b/;
+const RE_CREATOR_QUERY = /\b(?:quem te criou|quem criou (?:a )?sara|quem fez voce|quem te desenvolveu|quem desenvolveu (?:a )?sara|de onde voce veio)\b/;
+const RE_IDENTITY_QUERY = /\b(?:quem (?:e|eh) voce|quem voce (?:e|eh)|quem (?:e|eh) (?:a )?sara|qual (?:(?:e|eh) )?(?:o )?seu nome|como voce se chama|se apresent[ae]|o que (?:e|eh|significa) (?:a )?sara|o que voce (?:e|eh)(?!\s+capaz))\b/;
+const RE_TIME_QUERY = /\b(?:que horas sao|que hora (?:e|eh)|qual (?:a )?hora|me diz as horas|me fala as horas|horas sao)\b/;
+const RE_DATE_QUERY = /\b(?:que dia (?:e|eh) hoje|qual (?:(?:e|eh) )?(?:a )?data(?: de hoje)?|qual (?:o )?dia de hoje|em que mes estamos|que mes estamos)\b/;
+const RE_GREETING = /\b(?:bom dia|boa tarde|boa noite|tudo bem|como voce esta|como vai)\b/;
+const RE_THANKS = /\b(?:muito )?(?:obrigado|obrigada|valeu|agradecido|agradecida|agradeco)\b/;
+const RE_GOODBYE = /\b(?:tchau|ate logo|ate mais|falou|adeus)\b/;
 const RE_BUZZER_WORDS = /\b(buzzer|musica|tocar|toca|toque|som)\b/;
 const RE_STOP_WORDS = /\b(para|parar|pare|silenciar|desligar|desliga|stop)\b/;
 const RE_PLAY_VERBS = /\b(toca|tocar|toque|coloca|coloque|poe|reproduz|buzzer|musica)\b/;
@@ -64,8 +75,41 @@ const RE_BACK_SCOPE = /\b(tv|menu|tela)\b/;
 const RE_PLAY_PAUSE = /\b(pausar|pause|pausa|continuar|play)\b/;
 
 const PING_PHRASES = new Set([
-  '', 'oi', 'ola', 'ei', 'tudo bem', 'voce esta ai', 'ta ai', 'responde', 'responda', 'me ouve',
+  '', 'oi', 'ola', 'ei', 'voce esta ai', 'ta ai', 'responde', 'responda', 'me ouve',
 ]);
+
+const PT_WEEKDAYS = [
+  'domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado',
+];
+
+const PT_MONTHS = [
+  'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
+  'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro',
+];
+
+function formatPtTime(date) {
+  const h = date.getHours();
+  const m = date.getMinutes();
+  if (h === 0 && m === 0) return 'Agora é meia-noite.';
+  if (h === 12 && m === 0) return 'Agora é meio-dia.';
+  if (m === 0) {
+    return h === 1 ? 'Agora é 1 hora em ponto.' : `Agora são ${h} horas em ponto.`;
+  }
+  let hourPart;
+  if (h === 0) hourPart = 'Agora é meia-noite';
+  else if (h === 1) hourPart = 'Agora é 1 hora';
+  else hourPart = `Agora são ${h} horas`;
+  const minPart = m === 1 ? '1 minuto' : `${m} minutos`;
+  return `${hourPart} e ${minPart}.`;
+}
+
+function formatPtDate(date) {
+  const weekday = PT_WEEKDAYS[date.getDay()];
+  const day = date.getDate();
+  const month = PT_MONTHS[date.getMonth()];
+  const year = date.getFullYear();
+  return `Hoje é ${weekday}, ${day} de ${month} de ${year}.`;
+}
 
 function isPrinterCycleActive(stateCode) {
   return stateCode === 'PRINTING' || stateCode === 'POST_CALIBRATION' || stateCode === 'COOLDOWN';
@@ -128,7 +172,17 @@ export function extractWakeAndCommand(rawText, requireWakeWord = true) {
   }
 
   let command = norm;
-  if (match && typeof match.index === 'number') {
+  const selfSubjectMatch = norm.match(RE_SELF_SUBJECT);
+  const wakeIsInsideSelfSubject = Boolean(
+    match &&
+    selfSubjectMatch &&
+    typeof match.index === 'number' &&
+    typeof selfSubjectMatch.index === 'number' &&
+    match.index >= selfSubjectMatch.index &&
+    match.index + match[0].length <= selfSubjectMatch.index + selfSubjectMatch[0].length
+  );
+
+  if (match && typeof match.index === 'number' && !wakeIsInsideSelfSubject) {
     const before = norm.slice(0, match.index).trim();
     const after = norm.slice(match.index + match[0].length).trim();
     command = `${before} ${after}`.replace(RE_MULTI_SPACE, ' ').trim();
@@ -174,18 +228,20 @@ function matchSong(clause) {
 }
 
 function splitCompoundClauses(commandText) {
-  const norm = normalizePt(commandText);
+  const raw = String(commandText || '').replace(/\s+é\s+/gi, ' __verb_e__ ');
+  const norm = normalizePt(raw);
   if (!norm) return [];
 
-  // Protege busca do YouTube contra quebra no meio da frase
+  // Protege busca do YouTube e perguntas com o verbo "e" contra quebra no meio da frase
+  const hasExplicitChain = norm.includes(' depois ') || norm.includes(' e entao ');
   const ytSearchMatch = norm.match(RE_YT_SEARCH);
-  if (ytSearchMatch && !norm.includes(' depois ') && !norm.includes(' e entao ')) {
-    return [norm];
+  if ((ytSearchMatch || RE_SINGLE_QUESTION.test(norm)) && !hasExplicitChain) {
+    return [norm.replace(/__verb_e__/g, 'e')];
   }
 
   return norm
     .split(RE_COMPOUND_SPLIT)
-    .map((s) => s.trim())
+    .map((s) => s.replace(/__verb_e__/g, 'e').trim())
     .filter(Boolean);
 }
 
@@ -197,6 +253,37 @@ function parseSingleClause(clause) {
   }
   if (RE_PING_QUERY.test(clause)) {
     return [{ type: 'sara_ping' }];
+  }
+  if (RE_CAPABILITIES_QUERY.test(clause)) {
+    return [{ type: 'sara_capabilities' }];
+  }
+  if (RE_HOW_IT_WORKS_QUERY.test(clause)) {
+    return [{ type: 'sara_how_it_works' }];
+  }
+  if (RE_CREATOR_QUERY.test(clause)) {
+    return [{ type: 'sara_creator' }];
+  }
+  if (RE_IDENTITY_QUERY.test(clause)) {
+    return [{ type: 'sara_identity' }];
+  }
+  if (RE_TIME_QUERY.test(clause)) {
+    return [{ type: 'sara_time' }];
+  }
+  if (RE_DATE_QUERY.test(clause)) {
+    return [{ type: 'sara_date' }];
+  }
+  if (RE_GREETING.test(clause)) {
+    let period = 'general';
+    if (clause.includes('bom dia')) period = 'morning';
+    else if (clause.includes('boa tarde')) period = 'afternoon';
+    else if (clause.includes('boa noite')) period = 'night';
+    return [{ type: 'sara_greeting', period }];
+  }
+  if (RE_THANKS.test(clause)) {
+    return [{ type: 'sara_thanks' }];
+  }
+  if (RE_GOODBYE.test(clause)) {
+    return [{ type: 'sara_goodbye' }];
   }
 
   const ytSearch = clause.match(RE_YT_SEARCH);
@@ -303,10 +390,11 @@ export function parseCompoundIntents(commandText) {
 }
 
 export class SaraEngine {
-  constructor({ client, storage = null, delayFn = null } = {}) {
+  constructor({ client, storage = null, delayFn = null, nowFn = null } = {}) {
     this.client = client;
     this.storage = storage || (typeof localStorage !== 'undefined' ? localStorage : createMemoryStorage());
     this.delay = delayFn || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.now = nowFn || (() => new Date());
     this.state = this.loadState();
   }
 
@@ -450,6 +538,40 @@ export class SaraEngine {
     switch (intent.type) {
       case 'sara_ping':
         return 'Oi! Estou online e pronta para controlar por Bluetooth.';
+
+      case 'sara_identity':
+        return 'Eu sou a SARA, sistema de automação residencial assistivo.';
+
+      case 'sara_capabilities':
+        return 'Posso controlar a TV Philips, tocar músicas no buzzer, gerenciar a tomada da impressora 3D e controlar a luz do bocal pelo Bluetooth. Também respondo a hora, a data e o status dos dispositivos.';
+
+      case 'sara_how_it_works':
+        return 'Uso a internet do celular para entender a sua fala e envio os comandos localmente por Bluetooth e ESP-NOW para as placas do SmartLab.';
+
+      case 'sara_creator':
+        return 'Fui desenvolvida no projeto SmartLab para automação residencial e de bancada por voz.';
+
+      case 'sara_time':
+        return formatPtTime(this.now());
+
+      case 'sara_date':
+        return formatPtDate(this.now());
+
+      case 'sara_greeting': {
+        const greetings = {
+          morning: 'Bom dia! Como posso ajudar?',
+          afternoon: 'Boa tarde! Como posso ajudar?',
+          night: 'Boa noite! Como posso ajudar?',
+          general: 'Tudo ótimo por aqui! Pronta para ajudar no que precisar.',
+        };
+        return greetings[intent.period] || greetings.general;
+      }
+
+      case 'sara_thanks':
+        return 'De nada! Se precisar de mais alguma coisa, é só chamar.';
+
+      case 'sara_goodbye':
+        return 'Até logo! Continuo por aqui quando precisar.';
 
       case 'sara_status': {
         await this.syncNodeViaBle('buzzer').catch(() => {});

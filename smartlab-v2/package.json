@@ -1,0 +1,31 @@
+{
+  "name": "smartlab-v2",
+  "version": "2.0.0",
+  "private": true,
+  "description": "SmartLab Central ESP-NOW, API Fastify/Prisma e App React PWA/Capacitor",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build:shared": "npm run build -w packages/shared",
+    "build:api": "npm run build -w apps/api",
+    "build:web": "npm run build -w apps/web",
+    "build": "npm run build:shared && npm run build:api && npm run build:web",
+    "dev:api": "npm run build:shared && npm run dev -w apps/api",
+    "dev:web": "npm run build:shared && npm run dev -w apps/web",
+    "db:generate": "npm run db:gerar -w apps/api",
+    "db:push": "npm run db:push -w apps/api",
+    "typecheck": "npm run build:shared && npm run typecheck --workspaces --if-present",
+    "test": "npm run build:shared && vitest run",
+    "apk:debug": "node scripts/build-apk.mjs"
+  },
+  "engines": {
+    "node": ">=20.19"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.1"
+  }
+}

@@ -1,6 +1,6 @@
 import { BAMBULAB_PRESETS, NODE_DEFAULTS, inferNodeKeyFromName } from './transports/protocol.js';
 import { SmartLabClient } from './transports/smartlabClient.js';
-import { SaraVoiceController } from './sara/saraVoice.js';
+import { SaraVoiceController, SARA_VOICE_PROFILES } from './sara/saraVoice.js';
 import { SaraEngine } from './sara/saraEngine.js';
 
 const client = new SmartLabClient();
@@ -476,6 +476,42 @@ function renderSaraButtons() {
   }
 }
 
+async function populateSaraVoiceUI() {
+  const voiceSelect = document.getElementById('saraVoiceSelect');
+  const profileSelect = document.getElementById('saraVoiceProfile');
+  const cfg = saraVoice.getVoiceConfig();
+
+  if (profileSelect) {
+    profileSelect.textContent = '';
+    for (const profile of SARA_VOICE_PROFILES) {
+      const opt = document.createElement('option');
+      opt.value = profile.id;
+      opt.textContent = profile.label;
+      profileSelect.appendChild(opt);
+    }
+    profileSelect.value = cfg.profileId;
+  }
+
+  if (voiceSelect) {
+    const { voices } = await saraVoice.listVoices();
+    voiceSelect.textContent = '';
+    const autoOpt = document.createElement('option');
+    autoOpt.value = 'auto';
+    autoOpt.textContent = 'Automática (alternativa à padrão)';
+    voiceSelect.appendChild(autoOpt);
+
+    for (const v of voices) {
+      const opt = document.createElement('option');
+      opt.value = v.name;
+      opt.textContent = v.isDefault ? `${v.label} [padrão do sistema]` : v.label;
+      voiceSelect.appendChild(opt);
+    }
+
+    const hasSaved = Array.from(voiceSelect.options).some((o) => o.value === cfg.voiceName);
+    voiceSelect.value = hasSaved ? cfg.voiceName : 'auto';
+  }
+}
+
 function appendSaraLog(heard, reply) {
   const list = dom.saraLogList || document.getElementById('saraLogList');
   if (!list) return;
@@ -674,6 +710,7 @@ function switchTab(tab) {
   if (tab === 'sara') {
     renderSaraBadges();
     renderSaraMemory();
+    populateSaraVoiceUI();
   }
   refreshCurrentTab();
 }
@@ -937,6 +974,22 @@ function bindEvents() {
     setGlobalStatus(`Memória da TV ajustada para ${saraEngine.state.tv.powerOn ? 'Ligada' : 'Desligada'}.`);
   });
 
+  document.getElementById('saraVoiceSelect').addEventListener('change', async (ev) => {
+    await saraVoice.setVoiceConfig({ voiceName: ev.target.value });
+    const replyEl = dom.saraReplyLine || document.getElementById('saraReplyLine');
+    if (replyEl) replyEl.textContent = 'SARA: Voz atualizada.';
+  });
+
+  document.getElementById('saraVoiceProfile').addEventListener('change', async (ev) => {
+    await saraVoice.setVoiceConfig({ profileId: ev.target.value });
+    const replyEl = dom.saraReplyLine || document.getElementById('saraReplyLine');
+    if (replyEl) replyEl.textContent = 'SARA: Estilo de voz atualizado.';
+  });
+
+  document.getElementById('saraVoiceTestBtn').addEventListener('click', async () => {
+    await speakIfEnabled('Eu sou a SARA, sistema de automação residencial assistivo.');
+  });
+
   window.addEventListener('online', () => renderSaraBadges());
   window.addEventListener('offline', () => {
     renderSaraBadges();
@@ -959,6 +1012,7 @@ function init() {
   renderSaraButtons();
   renderSaraMemory();
   renderSaraBadges();
+  populateSaraVoiceUI();
   bindEvents();
 
   setInterval(() => {
