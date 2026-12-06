@@ -3,12 +3,14 @@
  * Nunca sobrescreve um APK existente: sempre incrementa SemVer + versionCode no build.gradle.
  *
  * Uso:
- *   node scripts/build-apk-versionado.mjs --bump patch
- *   node scripts/build-apk-versionado.mjs --bump minor
+ *   node scripts/build-apk-versionado.mjs              (usa versao atual se ainda nao existe)
+ *   node scripts/build-apk-versionado.mjs --bump patch (incrementa patch + versionCode)
+ *   node scripts/build-apk-versionado.mjs --bump minor (incrementa minor + versionCode)
  */
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,11 +19,33 @@ const appDir = path.resolve(__dirname, '..');
 const pkgPath = path.join(appDir, 'package.json');
 const androidDir = path.join(appDir, 'android');
 const gradlePath = path.join(androidDir, 'app', 'build.gradle');
+const manifestPath = path.join(androidDir, 'app', 'src', 'main', 'AndroidManifest.xml');
 const releasesDir = path.resolve(appDir, '../../releases/apk');
+
+function resolveAndroidEnv() {
+  const env = { ...process.env };
+  if (!env.ANDROID_HOME) {
+    const candidatos = [
+      path.join(os.homedir(), 'android-sdk'),
+      path.join(os.homedir(), 'Android', 'Sdk'),
+      '/usr/lib/android-sdk',
+    ];
+    for (const dir of candidatos) {
+      if (existsSync(path.join(dir, 'platforms'))) {
+        env.ANDROID_HOME = dir;
+        env.ANDROID_SDK_ROOT = dir;
+        break;
+      }
+    }
+  }
+  return env;
+}
+
+const buildEnv = resolveAndroidEnv();
 
 function runStep(cmd, args, cwd) {
   const isWin = process.platform === 'win32' && /\.(cmd|bat)$/i.test(cmd);
-  const res = spawnSync(cmd, args, { cwd, stdio: 'inherit', shell: isWin });
+  const res = spawnSync(cmd, args, { cwd, env: buildEnv, stdio: 'inherit', shell: isWin });
   if (res.error) throw res.error;
   if (res.status !== 0) process.exit(res.status ?? 1);
 }
@@ -51,6 +75,18 @@ runStep(npmCmd, ['run', 'sync:brain'], appDir);
 
 if (!existsSync(androidDir)) {
   runStep(npxCmd, ['cap', 'add', 'android'], appDir);
+}
+
+// Garante permissao de microfone no AndroidManifest.xml
+if (existsSync(manifestPath)) {
+  let manifest = readFileSync(manifestPath, 'utf8');
+  if (!manifest.includes('android.permission.RECORD_AUDIO')) {
+    manifest = manifest.replace(
+      '<uses-permission android:name="android.permission.INTERNET" />',
+      '<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />'
+    );
+    writeFileSync(manifestPath, manifest, 'utf8');
+  }
 }
 
 // Atualiza versionCode e versionName no build.gradle
