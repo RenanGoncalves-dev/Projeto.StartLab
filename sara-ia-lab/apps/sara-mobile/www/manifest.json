@@ -1,0 +1,18 @@
+{
+  "name": "S.A.R.A 2.0 — Núcleo Stark",
+  "short_name": "S.A.R.A 2.0",
+  "description": "Assistente assistiva com IA própria offline, voz PT-BR e controle residencial.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#030712",
+  "theme_color": "#030712",
+  "icons": [
+    {
+      "src": "./icon.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

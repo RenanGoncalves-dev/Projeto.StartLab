@@ -1,0 +1,8 @@
+{
+  "appId": "br.sara.ia.mobile",
+  "appName": "S.A.R.A 2.0",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#030712"
+  }
+}

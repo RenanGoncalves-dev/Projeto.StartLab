@@ -1,0 +1,15 @@
+{
+  "name": "@sara/ia-propria",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Motor proprio de IA conversacional PT-BR da S.A.R.A (corretor fuzzy de voz, classificador TF-IDF + Naive Bayes e memoria de dialogo)",
+  "main": "./src/saraBrain.mjs",
+  "exports": {
+    ".": "./src/saraBrain.mjs",
+    "./intents": "./src/intents.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/saraBrain.test.mjs"
+  }
+}

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>S.A.R.A 2.0 — Núcleo Stark (IA Própria + Voz Neural)</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="hud-bg-grid"></div>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="dot"></span>
+          <div>
+            <h1>S.A.R.A 2.0 <span class="badge">MK-II • IA Própria + Voz Neural</span></h1>
+            <p class="subtitle">Interface Holográfica • Motor TF-IDF + Naive Bayes + Memória de Diálogo</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <select id="voiceSelect" class="hud-select" title="Escolha a voz neural PT-BR">
+            <option value="pt-BR-ThalitaMultilingualNeural" selected>Voz Neural: Thalita (F.R.I.D.A.Y.)</option>
+            <option value="pt-BR-FranciscaNeural">Voz Neural: Francisca (Suave)</option>
+            <option value="pt-BR-AntonioNeural">Voz Neural: Antônio (J.A.R.V.I.S.)</option>
+          </select>
+          <label class="toggle-voz">
+            <input type="checkbox" id="toggleVoz" checked />
+            <span>Áudio</span>
+          </label>
+        </div>
+      </header>
+
+      <main class="grid">
+        <!-- COLUNA ESQUERDA: NUCLEO HOLOGRAFICO STARK + CHAT -->
+        <section class="panel chat-panel">
+          <div class="stark-stage">
+            <div class="core-wrap" id="coreTrigger" title="Clique para chamar a S.A.R.A">
+              <canvas id="hudCanvas" width="160" height="160"></canvas>
+            </div>
+            <div class="orb-status">
+              <div class="hud-tag" id="hudModeTag">SISTEMA ONLINE • AGUARDANDO</div>
+              <strong id="orbEstadoTexto">Pronta para conversar, Renan</strong>
+              <span id="orbHint">Voz neural PT-BR ativa • Núcleo sincronizado com o áudio em tempo real</span>
+            </div>
+          </div>
+
+          <div class="quick-tests">
+            <span class="section-label">Comandos rápidos (conversa natural + erros propositais):</span>
+            <div class="chips" id="chipsContainer">
+              <button class="chip" data-msg="diagnostico do sistema">Diagnóstico do sistema</button>
+              <button class="chip" data-msg="oi sara tudo bem">Oi Sara, tudo bem?</button>
+              <button class="chip" data-msg="zara almenta o bolume da teve">Erro: "zara almenta o bolume da teve"</button>
+              <button class="chip" data-msg="sara esta muito quente aqui">Diálogo: "está muito quente aqui"</button>
+              <button class="chip" data-msg="sim poe em 20">Confirmar: "sim, põe em 20"</button>
+              <button class="chip" data-msg="modo cinema">Cena: "modo cinema"</button>
+              <button class="chip" data-msg="obrigado sara">Obrigado Sara</button>
+            </div>
+          </div>
+
+          <div class="chat-feed" id="chatFeed"></div>
+
+          <form class="chat-form" id="chatForm">
+            <input
+              id="chatInput"
+              type="text"
+              placeholder="Converse com a S.A.R.A (ex: 'sara prepara a sala pra filme' ou 'tá calor aqui')..."
+              autocomplete="off"
+            />
+            <button type="submit" class="btn-primary">Enviar</button>
+          </form>
+        </section>
+
+        <!-- COLUNA DIREITA: TELEMETRIA DA CASA + RAIO-X + TREINO -->
+        <aside class="sidebar">
+          <section class="panel">
+            <h2>Telemetria da Casa (Estado Presumido)</h2>
+            <div class="devices-grid" id="devicesGrid"></div>
+          </section>
+
+          <section class="panel">
+            <h2>Raio-X do Motor Próprio</h2>
+            <div class="xray" id="xrayPanel">
+              <p class="muted">Envie uma mensagem para inspecionar correções fuzzy, entidades e o ranking TF-IDF + Naive Bayes.</p>
+            </div>
+          </section>
+
+          <section class="panel">
+            <h2>Ensinar Frase Nova (Treino ao Vivo)</h2>
+            <form class="teach-form" id="teachForm">
+              <input id="teachPhrase" type="text" placeholder="Ex: bota um gelo nessa sala" required />
+              <select id="teachIntent"></select>
+              <button type="submit" class="btn-secondary">Ensinar e Retreinar IA</button>
+            </form>
+            <p class="muted small" id="teachFeedback"></p>
+          </section>
+        </aside>
+      </main>
+    </div>
+
+    <script src="./renderer.js"></script>
+  </body>
+</html>

@@ -1,0 +1,48 @@
+{
+  "name": "sara-ia-lab",
+  "version": "1.1.0",
+  "author": "Renan Bernardo Gonçalves",
+  "private": true,
+  "description": "Laboratorio Desktop AppImage da S.A.R.A para testar IA conversacional propria, voz e casa virtual",
+  "main": "src/main.mjs",
+  "type": "module",
+  "scripts": {
+    "sync:brain": "node src/sync-brain.mjs",
+    "start": "npm run sync:brain && electron .",
+    "build:appimage": "npm run sync:brain && electron-builder --linux AppImage"
+  },
+  "build": {
+    "appId": "br.sara.ia.laboratorio",
+    "productName": "SARA-IA-Lab",
+    "executableName": "sara-ia-lab",
+    "directories": {
+      "output": "../../releases/appimage",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Utility",
+      "icon": "build/icon.png",
+      "artifactName": "${productName}-v${version}-${arch}.${ext}"
+    }
+  },
+  "devDependencies": {
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "dependencies": {
+    "msedge-tts": "^2.1.1"
+  }
+}
