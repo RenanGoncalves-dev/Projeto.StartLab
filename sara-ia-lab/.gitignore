@@ -1,0 +1,6 @@
+node_modules/
+releases/appimage/
+apps/sara-desktop/src/brain/
+apps/sara-mobile/android/
+*.AppImage
+!releases/apk/*.apk

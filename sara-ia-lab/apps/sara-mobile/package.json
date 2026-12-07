@@ -1,0 +1,22 @@
+{
+  "name": "sara-ia-mobile",
+  "version": "1.1.0",
+  "author": "Renan Bernardo Gonçalves",
+  "private": true,
+  "type": "module",
+  "description": "Versao Mobile PWA + Capacitor Android da S.A.R.A 2.0 (Nucleo Stark + IA Propria Offline + Microfone PT-BR)",
+  "scripts": {
+    "sync:brain": "node scripts/sync-brain.mjs",
+    "dev": "npm run sync:brain && node scripts/dev-server.mjs",
+    "apk:patch": "node scripts/build-apk-versionado.mjs --bump patch",
+    "apk:minor": "node scripts/build-apk-versionado.mjs --bump minor",
+    "apk:build": "node scripts/build-apk-versionado.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.0",
+    "@capacitor/core": "^6.1.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.0"
+  }
+}

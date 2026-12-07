@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#030712" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" href="./icon.png" />
+    <title>S.A.R.A 2.0 — Mobile</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="hud-bg-grid"></div>
+    <div class="mobile-shell">
+      <header class="m-header">
+        <div class="m-brand">
+          <span class="dot"></span>
+          <div>
+            <h1>S.A.R.A 2.0</h1>
+            <span class="m-sub">MK-II • IA Própria Offline</span>
+          </div>
+        </div>
+        <label class="m-voz-toggle">
+          <input type="checkbox" id="toggleVoz" checked />
+          <span>Voz</span>
+        </label>
+      </header>
+
+      <!-- ABA 1: NUCLEO STARK + VOZ + CHAT -->
+      <section class="tab-view active" id="tab-sara">
+        <div class="stark-mobile-stage">
+          <button class="core-btn" id="coreBtn" aria-label="Toque para falar com a S.A.R.A">
+            <canvas id="hudCanvas" width="170" height="170"></canvas>
+          </button>
+          <div class="m-status">
+            <span class="hud-tag" id="hudTag">ONLINE • TOQUE NO NÚCLEO PARA FALAR</span>
+            <strong id="hudTitle">Pronta, Renan</strong>
+          </div>
+        </div>
+
+        <div class="chips-scroll" id="chipsContainer">
+          <button class="chip" data-msg="diagnostico do sistema">Diagnóstico</button>
+          <button class="chip" data-msg="sara esta muito quente aqui">Tá calor</button>
+          <button class="chip" data-msg="sim poe em 20">Sim, põe em 20</button>
+          <button class="chip" data-msg="zara almenta o bolume da teve">Erro de voz</button>
+          <button class="chip" data-msg="modo cinema">Modo cinema</button>
+          <button class="chip" data-msg="como esta a casa">Status</button>
+        </div>
+
+        <div class="chat-feed" id="chatFeed"></div>
+
+        <form class="chat-form" id="chatForm">
+          <input
+            id="chatInput"
+            type="text"
+            placeholder="Fale no núcleo ou digite aqui..."
+            autocomplete="off"
+          />
+          <button type="submit" class="btn-send">Enviar</button>
+        </form>
+      </section>
+
+      <!-- ABA 2: CASA VIRTUAL & BOTÕES GRANDES (MODO ASSISTIVO) -->
+      <section class="tab-view" id="tab-casa">
+        <h2 class="tab-heading">Casa Virtual (Toque Rápido Assistivo)</h2>
+        <div class="devices-grid" id="devicesGrid"></div>
+
+        <h2 class="tab-heading" style="margin-top: 14px;">Atalhos Grandes</h2>
+        <div class="assist-grid" id="assistGrid">
+          <button class="assist-btn" data-cmd="liga a tv">📺 Ligar TV</button>
+          <button class="assist-btn" data-cmd="abre o youtube">▶️ YouTube</button>
+          <button class="assist-btn" data-cmd="aumenta o volume">🔊 Vol +</button>
+          <button class="assist-btn" data-cmd="abaixa o volume">🔉 Vol -</button>
+          <button class="assist-btn" data-cmd="liga o ar em 22">❄️ Ar 22°C</button>
+          <button class="assist-btn" data-cmd="desliga o ar">🛑 Ar Off</button>
+          <button class="assist-btn" data-cmd="liga a luz">💡 Luz On</button>
+          <button class="assist-btn" data-cmd="modo dormir">🌙 Dormir</button>
+        </div>
+      </section>
+
+      <!-- ABA 3: RAIO-X DA IA + TREINO AO VIVO -->
+      <section class="tab-view" id="tab-ia">
+        <h2 class="tab-heading">Raio-X da Última Mensagem</h2>
+        <div class="xray-box" id="xrayPanel">
+          <p class="muted">Converse na aba S.A.R.A para ver correções fuzzy e confiança TF-IDF + Naive Bayes.</p>
+        </div>
+
+        <h2 class="tab-heading" style="margin-top: 14px;">Ensinar Nova Frase (Salva no Celular)</h2>
+        <form class="teach-form" id="teachForm">
+          <input id="teachPhrase" type="text" placeholder="Ex: bota um gelo nessa sala" required />
+          <select id="teachIntent"></select>
+          <button type="submit" class="btn-teach">Ensinar e Retreinar IA</button>
+        </form>
+        <p class="muted small" id="teachFeedback"></p>
+      </section>
+
+      <nav class="bottom-nav">
+        <button class="nav-btn active" data-tab="sara">🎙️ S.A.R.A</button>
+        <button class="nav-btn" data-tab="casa">🏠 Casa</button>
+        <button class="nav-btn" data-tab="ia">🧠 IA & Treino</button>
+      </nav>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
