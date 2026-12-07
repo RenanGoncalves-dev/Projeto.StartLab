@@ -1126,7 +1126,6 @@ void setup() {
   WiFi.setSleep(true);
   WiFi.setAutoReconnect(true);
   initDeviceMac();
-  smartlabBleInit("SmartLab-Tomada");
 
   Serial.println();
   Serial.println("=== Automacao Impressora 3D (Tomada Inteligente) - ESP32-C3 ===");
@@ -1167,7 +1166,7 @@ void setup() {
   }
 
   smartlabEspNowInit(SL_ROLE_TOMADA_3D, "SmartLab-Tomada");
-  smartlabBleRestartAdvertising();
+  smartlabBleInit("SmartLab-Tomada");
   setupWebServer();
   Serial.println("Servidor web e BLE iniciados!");
 }

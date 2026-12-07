@@ -597,7 +597,6 @@ void setup() {
   WiFi.setSleep(true);
   WiFi.setAutoReconnect(true);
   initDeviceMac();
-  smartlabBleInit("SmartLab-Bocal");
 
   Serial.println();
   Serial.println("=== Bocal de Lampada Inteligente - ESP32-C3 Super Mini ===");
@@ -638,7 +637,7 @@ void setup() {
   }
 
   smartlabEspNowInit(SL_ROLE_BOCAL, "SmartLab-Bocal");
-  smartlabBleRestartAdvertising();
+  smartlabBleInit("SmartLab-Bocal");
   setupWebServer();
   Serial.println("Servidor web e BLE do bocal iniciados!");
 }

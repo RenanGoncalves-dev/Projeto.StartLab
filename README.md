@@ -20,7 +20,8 @@ Os headers compartilhados ficam em [include/smartlab_ble.h](include/smartlab_ble
 
 - Painéis HTML diretos por HTTP: [controle.html](controle.html), [tomada.html](tomada.html) e [bocal_lampada.html](bocal_lampada.html).
 - Aplicativo unificado (Laravel 11, Vite e Capacitor Android) com controle BLE, Wi-Fi, ponte ESP-NOW e assistente de voz **SARA**: [smartlab-app/README.md](smartlab-app/README.md).
-- Novo monorepo v2 (`smartlab-v2/`) com API Fastify/Prisma, app React PWA/Capacitor + SARA e geração versionada de APKs (`npm run apk:debug`): [smartlab-v2/README.md](smartlab-v2/README.md).
+- Novo monorepo v2 (`smartlab-v2/`) com API Fastify/Prisma, app React PWA/Capacitor + SARA híbrida integrada ao motor próprio `SaraBrain` (`sara-ia-propria`) e geração versionada de APKs (`npm run apk:debug`): [smartlab-v2/README.md](smartlab-v2/README.md).
+- Laboratório da IA própria (`sara-ia-lab/`, integrado da branch `feat/sara-ia-stark-mobile`) com `packages/sara-ia-propria`, app Desktop Electron (`apps/sara-desktop`) e app Mobile PWA/Capacitor (`apps/sara-mobile`): [sara-ia-lab/README.md](sara-ia-lab/README.md).
 - Arquitetura e comandos da assistente de voz: [smartlab-app/SARA_IA_DOCS.md](smartlab-app/SARA_IA_DOCS.md).
 
 ## Como compilar os firmwares

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { SaraBrainDiagnostic } from '@smartlab/shared';
 import { useSmartLab } from '../hooks/useSmartLab.js';
 import { SARA_VOICE_PROFILES, type VoiceOption } from '../sara/saraVoice.js';
 
@@ -19,6 +20,13 @@ export function SaraTab() {
   const [replyLine, setReplyLine] = useState('SARA pronta.');
   const [textInput, setTextInput] = useState('');
   const [logs, setLogs] = useState<SaraLogItem[]>([]);
+  const [lastDiagnostic, setLastDiagnostic] = useState<SaraBrainDiagnostic | null>(null);
+
+  const brainIntents = useMemo(() => saraEngine.listBrainIntents(), [saraEngine]);
+  const [teachPhrase, setTeachPhrase] = useState('');
+  const [teachIntentId, setTeachIntentId] = useState(() => brainIntents[0]?.id || 'tv_ligar');
+  const [learnedCount, setLearnedCount] = useState(() => saraEngine.getLearnedPhrases().length);
+  const [teachFeedback, setTeachFeedback] = useState('');
 
   const [voices, setVoices] = useState<VoiceOption[]>([]);
   const [selectedVoice, setSelectedVoice] = useState(saraVoice.getVoiceConfig().voiceName);
@@ -55,6 +63,7 @@ export function SaraTab() {
       });
       if (!res.handled) return false;
 
+      setLastDiagnostic(res.brainDiagnostic || null);
       const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       setLogs((prev) => [{ time, heard: text, reply: res.spokenReply }, ...prev].slice(0, 6));
       setGlobalStatus(`SARA: ${res.spokenReply}`);
@@ -180,6 +189,26 @@ export function SaraTab() {
     await runTranscript(clean, false);
   };
 
+  const handleTeachPhrase = () => {
+    const clean = teachPhrase.trim();
+    if (!clean) {
+      setTeachFeedback('Digite uma frase antes de ensinar.');
+      return;
+    }
+    try {
+      const ok = saraEngine.learnPhrase(clean, teachIntentId);
+      if (ok) {
+        setTeachPhrase('');
+        setLearnedCount(saraEngine.getLearnedPhrases().length);
+        setTeachFeedback(`Frase "${clean}" vinculada a "${teachIntentId}".`);
+      } else {
+        setTeachFeedback('Não foi possível aprender esta frase.');
+      }
+    } catch (err) {
+      setTeachFeedback(err instanceof Error ? err.message : 'Erro ao ensinar frase.');
+    }
+  };
+
   return (
     <div className="stack">
       <section className="card">
@@ -230,6 +259,14 @@ export function SaraTab() {
           <div className="sara-reply-text" role="status" aria-live="polite">
             {replyLine}
           </div>
+          {lastDiagnostic && (
+            <div className="status-line">
+              Raio-X IA: {lastDiagnostic.intentDetectada} ({Math.round(lastDiagnostic.confianca * 100)}%,{' '}
+              {lastDiagnostic.modoDecisao})
+              {lastDiagnostic.correcoes.length > 0 &&
+                ` | Correções: ${lastDiagnostic.correcoes.map((c) => `${c.original} -> ${c.corrigido}`).join(', ')}`}
+            </div>
+          )}
         </div>
 
         <div className="typer-row">
@@ -344,6 +381,43 @@ export function SaraTab() {
               <small>{saraState.bocal.on ? 'Acesa' : 'Apagada'}</small>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="header-top">
+          <h2 className="section-title">Ensinar nova frase à SARA (IA Própria)</h2>
+          <span className="badge ok">Aprendidas: {learnedCount}</span>
+        </div>
+        <div className="stack-sm">
+          <div className="wifi-row">
+            <label htmlFor="saraTeachPhrase">Nova expressão</label>
+            <input
+              id="saraTeachPhrase"
+              type="text"
+              value={teachPhrase}
+              onChange={(e) => setTeachPhrase(e.target.value)}
+              placeholder="Ex: bota mais alto essa tv"
+            />
+          </div>
+          <div className="wifi-row">
+            <label htmlFor="saraTeachIntent">Intenção associada</label>
+            <select
+              id="saraTeachIntent"
+              value={teachIntentId}
+              onChange={(e) => setTeachIntentId(e.target.value)}
+            >
+              {brainIntents.map((intent) => (
+                <option key={intent.id} value={intent.id}>
+                  {intent.descricao} ({intent.id})
+                </option>
+              ))}
+            </select>
+          </div>
+          <button type="button" className="btn btn-primary" onClick={handleTeachPhrase}>
+            Ensinar frase
+          </button>
+          {teachFeedback && <div className="status-line">{teachFeedback}</div>}
         </div>
       </section>
 

@@ -110,4 +110,42 @@ describe('SaraEngine (v2 Central ESP-NOW)', () => {
     expect(tomadaParsed.state).toBe('OFF');
     expect(tomadaParsed.stateLabel).toBe('Desligada');
   });
+
+  it('corrige erros fuzzy/foneticos pelo SaraBrain e envia comando real para a TV', async () => {
+    const { engine, calls } = createHarness();
+    const res = await engine.executeTranscript('zara almenta o bolume da teve', { requireWakeWord: true });
+    expect(res.handled).toBe(true);
+    expect(res.brainDiagnostic).not.toBeNull();
+    expect(res.brainDiagnostic!.intentDetectada).toBe('tv_volume_mais');
+    expect(res.brainDiagnostic!.correcoes.length).toBeGreaterThanOrEqual(2);
+    expect(calls.filter((c) => c.node === 'tv').map((c) => c.cmd)).toEqual([
+      'tv:power',
+      'tv:vol_up',
+      'tv:vol_up',
+    ]);
+  });
+
+  it('aprende nova frase ao vivo pelo SaraBrain e aciona o bocal na Central', async () => {
+    const { engine, calls } = createHarness();
+    const learned = engine.learnPhrase('acende o laboratorio todo', 'lampada_ligar');
+    expect(learned).toBe(true);
+    expect(engine.getLearnedPhrases()).toHaveLength(1);
+
+    const res = await engine.executeTranscript('acende o laboratorio todo', { requireWakeWord: false });
+    expect(res.handled).toBe(true);
+    expect(res.brainDiagnostic?.intentDetectada).toBe('lampada_ligar');
+    expect(calls).toContainEqual({ node: 'bocal', cmd: 'on' });
+  });
+
+  it('mantem contexto multi-turno no SaraBrain quando aguarda confirmacao', async () => {
+    const { engine } = createHarness();
+    const turno1 = await engine.executeTranscript('ta muito quente aqui', { requireWakeWord: false });
+    expect(turno1.handled).toBe(true);
+    expect(turno1.brainDiagnostic?.intentDetectada).toBe('sensacao_calor');
+
+    const turno2 = await engine.executeTranscript('sim poe em 20', { requireWakeWord: false });
+    expect(turno2.handled).toBe(true);
+    expect(turno2.brainDiagnostic?.modoDecisao).toBe('contexto_ajustado');
+    expect(turno2.spokenReply).toContain('20 graus');
+  });
 });

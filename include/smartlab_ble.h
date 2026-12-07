@@ -6,6 +6,7 @@
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLEUtils.h>
+#include <esp_bt.h>
 #include <cstring>
 #include <string>
 
@@ -20,8 +21,12 @@ constexpr size_t SL_BLE_CMD_MAX = 160;
 
 static BLEServer* slBleServer = nullptr;
 static BLECharacteristic* slBleTxChar = nullptr;
+static BLEAdvertisementData slBleAdvData;
+static BLEAdvertisementData slBleScanRspData;
+static bool slBleHasAdvConfig = false;
 static volatile bool slBleClientConnected = false;
 static volatile bool slBleNeedRestartAdv = false;
+static volatile uint32_t slBleDisconnectMs = 0;
 
 static char slBleCmdQueue[SL_BLE_QUEUE_CAP][SL_BLE_CMD_MAX] = {};
 static volatile size_t slBleHead = 0;
@@ -38,6 +43,7 @@ class SmartLabBleServerCallbacks : public BLEServerCallbacks {
   void onDisconnect(BLEServer* pServer) override {
     (void)pServer;
     slBleClientConnected = false;
+    slBleDisconnectMs = millis();
     slBleNeedRestartAdv = true;
   }
 };
@@ -68,6 +74,13 @@ static SmartLabBleRxCallbacks slBleRxCallbacks;
 
 inline void smartlabBleInit(const char* deviceName) {
   const char* advName = deviceName ? deviceName : "SmartLab-Node";
+
+#if defined(CONFIG_IDF_TARGET_ESP32)
+  if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_IDLE) {
+    esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT);
+  }
+#endif
+
   BLEDevice::init(advName);
   BLEDevice::setMTU(517);
   BLEDevice::setPower(ESP_PWR_LVL_P9, ESP_BLE_PWR_TYPE_ADV);
@@ -91,30 +104,31 @@ inline void smartlabBleInit(const char* deviceName) {
 
   service->start();
 
-  // Mantem advertising primario e scan response dentro do limite de 31 bytes do BLE
-  BLEAdvertisementData advData;
-  advData.setFlags(ESP_BLE_ADV_FLAG_GEN_DISC | ESP_BLE_ADV_FLAG_BREDR_NOT_SPT);
-  advData.setCompleteServices(BLEUUID(SMARTLAB_BLE_SERVICE_UUID));
-  advData.setShortName("SmartLab");
+  // Nome completo no pacote primario (<= 21B) e Service UUID 128-bit na Scan Response (18B)
+  slBleAdvData = BLEAdvertisementData();
+  slBleAdvData.setFlags(ESP_BLE_ADV_FLAG_GEN_DISC | ESP_BLE_ADV_FLAG_BREDR_NOT_SPT);
+  slBleAdvData.setName(advName);
 
-  BLEAdvertisementData scanRspData;
-  scanRspData.setName(advName);
+  slBleScanRspData = BLEAdvertisementData();
+  slBleScanRspData.setCompleteServices(BLEUUID(SMARTLAB_BLE_SERVICE_UUID));
+  slBleHasAdvConfig = true;
 
   BLEAdvertising* advertising = BLEDevice::getAdvertising();
   advertising->setAdvertisementType(ADV_TYPE_IND);
   advertising->setMinInterval(0x40);
   advertising->setMaxInterval(0x80);
-  advertising->setAdvertisementData(advData);
-  advertising->setScanResponseData(scanRspData);
-  delay(50);
+  advertising->setAdvertisementData(slBleAdvData);
+  delay(100);
+  advertising->setScanResponseData(slBleScanRspData);
+  delay(100);
   advertising->start();
 
   if (Serial) {
     Serial.printf("[BLE] GATT ativo: %s | MAC %s | adv=%uB scanRsp=%uB\n",
                   advName,
                   BLEDevice::getAddress().toString().c_str(),
-                  static_cast<unsigned>(advData.getPayload().length()),
-                  static_cast<unsigned>(scanRspData.getPayload().length()));
+                  static_cast<unsigned>(slBleAdvData.getPayload().length()),
+                  static_cast<unsigned>(slBleScanRspData.getPayload().length()));
   }
 }
 
@@ -122,7 +136,13 @@ inline void smartlabBleRestartAdvertising() {
   if (!slBleClientConnected) {
     BLEAdvertising* adv = BLEDevice::getAdvertising();
     adv->stop();
-    delay(20);
+    delay(50);
+    if (slBleHasAdvConfig) {
+      adv->setAdvertisementData(slBleAdvData);
+      delay(50);
+      adv->setScanResponseData(slBleScanRspData);
+      delay(50);
+    }
     adv->start();
     if (Serial) {
       Serial.println("[BLE] Advertising rearmado.");
@@ -158,12 +178,9 @@ inline void smartlabBleNotify(const char* payload, size_t len) {
 }
 
 inline void smartlabBlePoll(SmartLabBleCmdHandler handler) {
-  if (slBleNeedRestartAdv) {
+  if (slBleNeedRestartAdv && (millis() - slBleDisconnectMs >= 150UL)) {
     slBleNeedRestartAdv = false;
-    BLEDevice::startAdvertising();
-    if (Serial) {
-      Serial.println("[BLE] Advertising reiniciado.");
-    }
+    smartlabBleRestartAdvertising();
   }
 
   static String replyBuf;

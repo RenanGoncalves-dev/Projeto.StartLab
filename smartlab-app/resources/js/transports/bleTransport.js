@@ -172,12 +172,35 @@ export class SmartLabBleTransport {
       await this.capBle.connect(deviceId, () => {
         this.cleanupNode(nodeKey);
       });
-      await this.capBle.startNotifications(
-        deviceId,
-        SMARTLAB_BLE.serviceUuid,
-        SMARTLAB_BLE.txCharUuid,
-        (value) => this.handleNotifyBytes(nodeKey, value)
-      );
+      try {
+        const hasSmartLab = (services) => {
+          const svc = (services || []).find((s) => String(s.uuid).toLowerCase() === SMARTLAB_BLE.serviceUuid);
+          if (!svc || !Array.isArray(svc.characteristics)) return false;
+          const charUuids = new Set(svc.characteristics.map((c) => String(c.uuid).toLowerCase()));
+          return charUuids.has(SMARTLAB_BLE.rxCharUuid) && charUuids.has(SMARTLAB_BLE.txCharUuid);
+        };
+        let services = await this.capBle.getServices(deviceId);
+        if (!hasSmartLab(services)) {
+          await this.capBle.discoverServices(deviceId);
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          services = await this.capBle.getServices(deviceId);
+        }
+        if (!hasSmartLab(services)) {
+          const foundUuids = (services || []).map((s) => s.uuid).join(', ') || 'nenhum';
+          throw new Error(
+            `Serviço GATT SmartLab não encontrado em ${target.name || deviceId} (${deviceId}). Serviços encontrados: ${foundUuids}. Verifique se selecionou a placa certa ou regrave o firmware.`
+          );
+        }
+        await this.capBle.startNotifications(
+          deviceId,
+          SMARTLAB_BLE.serviceUuid,
+          SMARTLAB_BLE.txCharUuid,
+          (value) => this.handleNotifyBytes(nodeKey, value)
+        );
+      } catch (err) {
+        await this.capBle.disconnect(deviceId).catch(() => undefined);
+        throw err;
+      }
       this.connections.set(nodeKey, {
         kind: 'capacitor',
         deviceId,

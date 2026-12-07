@@ -590,10 +590,9 @@ void setup() {
 
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(true);
-  smartlabBleInit("SmartLab-Central");
   setupConnectivity();
   smartlabEspNowInit(SL_ROLE_CENTRAL, "SmartLab-Central");
-  smartlabBleRestartAdvertising();
+  smartlabBleInit("SmartLab-Central");
   setupWebServer();
   smartlabEspNowBroadcastDiscoverDual();
 }

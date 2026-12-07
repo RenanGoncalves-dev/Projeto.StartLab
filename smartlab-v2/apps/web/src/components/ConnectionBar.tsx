@@ -10,6 +10,7 @@ export function ConnectionBar({ onOpenSara }: { onOpenSara: () => void }) {
     setMode,
     bleConnected,
     bleDeviceName,
+    bleDeviceId,
     discoveredBle,
     scanBle,
     pickBleNative,
@@ -124,27 +125,53 @@ export function ConnectionBar({ onOpenSara }: { onOpenSara: () => void }) {
               </button>
             )}
           </div>
+          <div className="status-line">
+            Conecte o Bluetooth apenas na SmartLab-Central. TV, Tomada 3D e Bocal funcionam ao mesmo tempo via ESP-NOW pela Central.
+          </div>
           {discoveredBle.length > 0 && (
             <div className="wifi-hosts">
-              {discoveredBle.map((dev) => (
-                <div key={dev.deviceId} className="slot-row">
-                  <div className="slot-meta">
-                    <strong>{dev.name}</strong>
-                    <small>
-                      {dev.deviceId}
-                      {dev.rssi !== null ? ` (${dev.rssi} dBm)` : ''}
-                      {dev.isFallback ? ' (BLE próximo)' : ''}
-                    </small>
+              {discoveredBle.map((dev) => {
+                const lower = dev.name.toLowerCase();
+                const isCentral = lower.includes('central');
+                const leafKey: NodeKey | null = isCentral
+                  ? null
+                  : lower.includes('smartlab-tv')
+                    ? 'tv'
+                    : lower.includes('smartlab-tomada')
+                      ? 'tomada'
+                      : lower.includes('smartlab-bocal')
+                        ? 'bocal'
+                        : null;
+                const isCurrent =
+                  bleConnected && (bleDeviceId ? bleDeviceId === dev.deviceId : bleDeviceName === dev.name);
+                const rssiText = dev.rssi !== null ? ` (${dev.rssi} dBm)` : '';
+
+                return (
+                  <div key={dev.deviceId} className="slot-row">
+                    <div className="slot-meta">
+                      <strong>{dev.name}</strong>
+                      <small>
+                        {leafKey !== null
+                          ? `Controlado pela SmartLab-Central via ESP-NOW (${dev.deviceId}${rssiText})`
+                          : `${dev.deviceId}${rssiText}${dev.isFallback ? ' (BLE próximo)' : ''}`}
+                      </small>
+                    </div>
+                    {leafKey !== null ? (
+                      <span className={`badge ${peersByNode.get(leafKey)?.online ? 'ok' : ''}`}>Via ESP-NOW</span>
+                    ) : isCurrent ? (
+                      <span className="badge ok">Conectada</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-small"
+                        onClick={() => void connectBle(dev)}
+                      >
+                        {isCentral ? 'Conectar Central' : 'Conectar'}
+                      </button>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-small"
-                    onClick={() => void connectBle(dev)}
-                  >
-                    Conectar
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

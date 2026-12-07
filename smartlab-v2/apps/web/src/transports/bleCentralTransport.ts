@@ -42,7 +42,7 @@ export class BleCentralTransport {
   private rxBuffer = '';
   private pending: PendingCommand | null = null;
   private writeQueue: Promise<unknown> = Promise.resolve();
-  public onStatusChange: ((connected: boolean, deviceName: string) => void) | null = null;
+  public onStatusChange: ((connected: boolean, deviceName: string, deviceId?: string) => void) | null = null;
 
   async ensureReady(): Promise<void> {
     if (this.initialized) return;
@@ -60,6 +60,10 @@ export class BleCentralTransport {
 
   getDeviceName(): string {
     return this.conn?.name || '';
+  }
+
+  getDeviceId(): string {
+    return this.conn?.deviceId || '';
   }
 
   async scanSmartLab(durationMs = 4500): Promise<BleDiscoveredDevice[]> {
@@ -125,15 +129,8 @@ export class BleCentralTransport {
         }
       };
 
-      await runScan(
-        { services: [SMARTLAB_BLE.serviceUuid], scanMode: 2, allowDuplicates: true },
-        Math.min(durationMs, 2500),
-        false
-      );
-
-      if (matched.size === 0) {
-        await runScan({ scanMode: 2, allowDuplicates: true }, 3000, true);
-      }
+      // Scan unico ativo sem filtro restritivo para descobrir todas as placas (Central, TV, Tomada, Bocal)
+      await runScan({ scanMode: 2, allowDuplicates: true }, durationMs, true);
 
       const byPriority = (a: BleDiscoveredDevice, b: BleDiscoveredDevice) => {
         const aCentral = a.name.toLowerCase().includes('central') ? 1 : 0;
@@ -145,14 +142,14 @@ export class BleCentralTransport {
       if (matched.size > 0) {
         return Array.from(matched.values())
           .sort(byPriority)
-          .map((d) => ({ ...d, name: d.name || CENTRAL_DEFAULTS.bleName }));
+          .map((d) => ({ ...d, name: d.name || `SmartLab (${d.deviceId.slice(-5)})` }));
       }
 
       if (allNearby.size > 0) {
         return Array.from(allNearby.values())
           .sort(byPriority)
           .slice(0, 10)
-          .map((d) => ({ ...d, name: d.name || 'Dispositivo BLE', isFallback: true }));
+          .map((d) => ({ ...d, name: d.name || `Dispositivo BLE (${d.deviceId.slice(-5)})`, isFallback: true }));
       }
 
       const locOn = await this.capBle.isLocationEnabled().catch(() => true);
@@ -167,13 +164,13 @@ export class BleCentralTransport {
     }
 
     const webDevice = await navigator.bluetooth.requestDevice({
-      filters: [{ services: [SMARTLAB_BLE.serviceUuid] }],
+      filters: [{ services: [SMARTLAB_BLE.serviceUuid] }, { namePrefix: 'SmartLab' }],
       optionalServices: [SMARTLAB_BLE.serviceUuid],
     });
     return [
       {
         deviceId: webDevice.id,
-        name: webDevice.name || CENTRAL_DEFAULTS.bleName,
+        name: webDevice.name || `SmartLab (${webDevice.id.slice(-5)})`,
         rssi: null,
         webDevice,
       },
@@ -204,6 +201,31 @@ export class BleCentralTransport {
     return central || list[0];
   }
 
+  private async verifyOrRefreshServices(deviceId: string, deviceName: string): Promise<void> {
+    if (!this.capBle) return;
+
+    const hasSmartLab = (services: Awaited<ReturnType<typeof this.capBle.getServices>>) => {
+      const svc = services.find((s) => String(s.uuid).toLowerCase() === SMARTLAB_BLE.serviceUuid);
+      if (!svc) return false;
+      const charUuids = new Set(svc.characteristics.map((c) => String(c.uuid).toLowerCase()));
+      return charUuids.has(SMARTLAB_BLE.rxCharUuid) && charUuids.has(SMARTLAB_BLE.txCharUuid);
+    };
+
+    let services = await this.capBle.getServices(deviceId);
+    if (!hasSmartLab(services)) {
+      await this.capBle.discoverServices(deviceId);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      services = await this.capBle.getServices(deviceId);
+    }
+
+    if (!hasSmartLab(services)) {
+      const foundUuids = services.map((s) => s.uuid).join(', ') || 'nenhum';
+      throw new Error(
+        `Serviço GATT SmartLab não encontrado em ${deviceName || deviceId} (${deviceId}). Serviços encontrados: ${foundUuids}. Verifique se selecionou a placa certa ou regrave o firmware.`
+      );
+    }
+  }
+
   async connect(target?: BleDiscoveredDevice): Promise<void> {
     await this.ensureReady();
     const chosen = target || (await this.scanAndPickCentral());
@@ -213,12 +235,18 @@ export class BleCentralTransport {
       await this.capBle.connect(chosen.deviceId, () => {
         this.cleanup();
       });
-      await this.capBle.startNotifications(
-        chosen.deviceId,
-        SMARTLAB_BLE.serviceUuid,
-        SMARTLAB_BLE.txCharUuid,
-        (value) => this.handleNotifyBytes(value)
-      );
+      try {
+        await this.verifyOrRefreshServices(chosen.deviceId, chosen.name);
+        await this.capBle.startNotifications(
+          chosen.deviceId,
+          SMARTLAB_BLE.serviceUuid,
+          SMARTLAB_BLE.txCharUuid,
+          (value) => this.handleNotifyBytes(value)
+        );
+      } catch (err) {
+        await this.capBle.disconnect(chosen.deviceId).catch(() => undefined);
+        throw err;
+      }
       this.conn = {
         kind: 'capacitor',
         deviceId: chosen.deviceId,
@@ -249,7 +277,7 @@ export class BleCentralTransport {
     }
 
     this.rxBuffer = '';
-    if (this.onStatusChange) this.onStatusChange(true, this.conn.name);
+    if (this.onStatusChange) this.onStatusChange(true, this.conn.name, this.conn.deviceId);
   }
 
   async disconnect(): Promise<void> {
@@ -281,7 +309,7 @@ export class BleCentralTransport {
       this.pending.reject(new Error('Central BLE desconectada.'));
       this.pending = null;
     }
-    if (this.onStatusChange) this.onStatusChange(false, '');
+    if (this.onStatusChange) this.onStatusChange(false, '', '');
   }
 
   private handleNotifyBytes(dataView: DataView): void {
@@ -329,7 +357,17 @@ export class BleCentralTransport {
 
       const writePromise =
         active.kind === 'capacitor' && this.capBle
-          ? this.capBle.write(active.deviceId, SMARTLAB_BLE.serviceUuid, SMARTLAB_BLE.rxCharUuid, payload)
+          ? this.capBle
+              .write(active.deviceId, SMARTLAB_BLE.serviceUuid, SMARTLAB_BLE.rxCharUuid, payload)
+              .catch(async (err: unknown) => {
+                const msg = err instanceof Error ? err.message : String(err);
+                if (!/characteristic not found/i.test(msg)) {
+                  throw err;
+                }
+                await this.capBle!.discoverServices(active.deviceId);
+                await new Promise((r) => setTimeout(r, 200));
+                await this.capBle!.write(active.deviceId, SMARTLAB_BLE.serviceUuid, SMARTLAB_BLE.rxCharUuid, payload);
+              })
           : active.rxChar!.writeValue(bytes);
 
       writePromise.catch((err: unknown) => {

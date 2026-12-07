@@ -1,7 +1,14 @@
 import { BAMBULAB_PRESETS, BUZZER_SONGS } from './protocol.js';
 import type { BocalStatus, BuzzerStatus, NodeKey, TomadaStatus } from './schemas.js';
+import {
+  SaraBrain,
+  type SaraBrainAction,
+  type SaraBrainDiagnostic,
+  type SaraBrainIntentInfo,
+} from './brain/saraBrain.mjs';
 
 const STATE_STORAGE_KEY = 'smartlab_sara_v2_state';
+const LEARNED_PHRASES_KEY = 'smartlab_sara_v2_learned_phrases';
 const PRESET_MAP = Object.fromEntries(BAMBULAB_PRESETS.map((p) => [p.id, p]));
 
 const SONG_KEYWORDS: Record<string, string[]> = {
@@ -413,6 +420,8 @@ export class SaraEngine {
   private storage: SaraStorage;
   private delay: (ms: number) => Promise<void>;
   private now: () => Date;
+  private brain: SaraBrain;
+  private learnedPhrases: Array<{ frase: string; intentId: string }> = [];
   public state: SaraState;
 
   constructor(opts: {
@@ -420,13 +429,65 @@ export class SaraEngine {
     storage?: SaraStorage | null;
     delayFn?: ((ms: number) => Promise<void>) | null;
     nowFn?: (() => Date) | null;
+    userName?: string;
   }) {
     this.transport = opts.transport;
     this.storage =
       opts.storage || (typeof localStorage !== 'undefined' ? localStorage : createMemoryStorage());
     this.delay = opts.delayFn || ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.now = opts.nowFn || (() => new Date());
+    this.brain = new SaraBrain({ nomeUsuario: opts.userName || 'Renan' });
     this.state = this.loadState();
+    this.loadLearnedPhrases();
+  }
+
+  private loadLearnedPhrases(): void {
+    try {
+      const raw = this.storage.getItem(LEARNED_PHRASES_KEY);
+      if (!raw) return;
+      const list = JSON.parse(raw) as Array<{ frase?: string; intentId?: string }>;
+      if (!Array.isArray(list)) return;
+      for (const item of list) {
+        if (item?.frase && item?.intentId) {
+          try {
+            if (this.brain.aprenderFrase(item.frase, item.intentId)) {
+              this.learnedPhrases.push({ frase: item.frase, intentId: item.intentId });
+            }
+          } catch {
+            // Ignora intencao invalida salva anteriormente
+          }
+        }
+      }
+    } catch {
+      // Ignora erro de leitura
+    }
+  }
+
+  private saveLearnedPhrases(): void {
+    try {
+      this.storage.setItem(LEARNED_PHRASES_KEY, JSON.stringify(this.learnedPhrases));
+    } catch {
+      // Ignora erro de quota
+    }
+  }
+
+  learnPhrase(phrase: string, intentId: string): boolean {
+    const clean = String(phrase || '').trim();
+    if (!clean) return false;
+    const learned = this.brain.aprenderFrase(clean, intentId);
+    if (learned) {
+      this.learnedPhrases.push({ frase: clean, intentId });
+      this.saveLearnedPhrases();
+    }
+    return learned;
+  }
+
+  listBrainIntents(): SaraBrainIntentInfo[] {
+    return this.brain.listarIntents();
+  }
+
+  getLearnedPhrases(): Array<{ frase: string; intentId: string }> {
+    return [...this.learnedPhrases];
   }
 
   loadState(): SaraState {
@@ -805,6 +866,93 @@ export class SaraEngine {
     }
   }
 
+  private async executeBrainActions(
+    acoes: SaraBrainAction[],
+    ctx: RunContext,
+    onProgress?: ((msg: string) => void) | null
+  ): Promise<string[]> {
+    const errors: string[] = [];
+
+    for (const acao of acoes) {
+      try {
+        if (acao.dispositivo === 'tv') {
+          if (acao.acao === 'tecla') {
+            if (acao.tecla === 'power') {
+              await this.transport.sendNodeCommand('tv', 'tv:power');
+              this.state.tv.powerOn = !this.state.tv.powerOn;
+              if (!this.state.tv.powerOn) {
+                this.state.tv.currentApp = 'none';
+              } else {
+                ctx.tvNeedsBootWait = true;
+              }
+              this.saveState();
+            } else if (acao.tecla === 'volume_mais' || acao.tecla === 'volume_menos') {
+              await this.ensureTvReady(ctx, onProgress);
+              const cmd = acao.tecla === 'volume_mais' ? 'tv:vol_up' : 'tv:vol_down';
+              const steps = Math.min(10, Math.max(1, acao.passos ?? 1));
+              for (let i = 0; i < steps; i++) {
+                await this.transport.sendNodeCommand('tv', cmd);
+                if (i + 1 < steps) await this.delay(120);
+              }
+            } else if (acao.tecla === 'mudo') {
+              await this.ensureTvReady(ctx, onProgress);
+              await this.transport.sendNodeCommand('tv', 'tv:mute');
+              this.state.tv.muted = !this.state.tv.muted;
+              this.saveState();
+            } else if (acao.tecla === 'youtube') {
+              await this.ensureTvReady(ctx, onProgress);
+              await this.transport.sendNodeCommand('tv', 'tv:youtube');
+              this.state.tv.currentApp = 'youtube';
+              this.saveState();
+            }
+          } else if (acao.acao === 'desligar_se_ligada') {
+            if (this.state.tv.powerOn) {
+              await this.transport.sendNodeCommand('tv', 'tv:power');
+              this.state.tv.powerOn = false;
+              this.state.tv.currentApp = 'none';
+              this.saveState();
+            }
+          } else if (acao.acao === 'pesquisar_youtube') {
+            await this.executeIntent(
+              { type: 'tv_youtube_search', query: acao.texto || 'musica' },
+              ctx,
+              onProgress
+            );
+          }
+        } else if (acao.dispositivo === 'lampada') {
+          if (acao.acao === 'ligar' || acao.acao === 'desligar') {
+            const cmd = acao.acao === 'ligar' ? 'on' : 'off';
+            const res = (await this.transport.sendNodeCommand('bocal', cmd)) as Partial<BocalStatus>;
+            this.noteBocalStatus(res);
+          }
+        } else if (acao.dispositivo === 'tomada') {
+          if (acao.acao === 'ligar' || acao.acao === 'desligar') {
+            const cmd = acao.acao === 'ligar' ? 'on' : 'off';
+            const res = (await this.transport.sendNodeCommand('tomada', cmd)) as Partial<TomadaStatus>;
+            this.noteTomadaStatus(res);
+          }
+        } else if (acao.dispositivo === 'buzzer') {
+          if (acao.acao === 'tocar') {
+            const songId = acao.musica === 'zelda' ? 'song_of_time' : acao.musica || 'mario';
+            const res = (await this.transport.sendNodeCommand('tv', `buzzer:play:${songId}`)) as Partial<BuzzerStatus>;
+            this.noteBuzzerStatus(res);
+          } else if (acao.acao === 'parar') {
+            const res = (await this.transport.sendNodeCommand('tv', 'buzzer:stop')) as Partial<BuzzerStatus>;
+            this.noteBuzzerStatus(res);
+          }
+        } else if (acao.dispositivo === 'ar') {
+          // Sem no de ar-condicionado no hardware atual; mantem apenas o contexto conversacional.
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Falha ao enviar comando pela Central.';
+        errors.push(msg);
+        break;
+      }
+    }
+
+    return errors;
+  }
+
   async executeTranscript(
     rawText: string,
     {
@@ -816,10 +964,22 @@ export class SaraEngine {
       onProgress?: ((msg: string) => void) | null;
       onUiSync?: ((state: SaraState) => void) | null;
     } = {}
-  ) {
+  ): Promise<{
+    handled: boolean;
+    wakeOnly: boolean;
+    spokenReply: string;
+    steps: string[];
+    brainDiagnostic: SaraBrainDiagnostic | null;
+  }> {
     const parsed = extractWakeAndCommand(rawText, requireWakeWord);
     if (!parsed.triggered) {
-      return { handled: false, wakeOnly: false, spokenReply: '', steps: [] as string[] };
+      return {
+        handled: false,
+        wakeOnly: false,
+        spokenReply: '',
+        steps: [] as string[],
+        brainDiagnostic: null,
+      };
     }
     if (parsed.wakeOnly) {
       return {
@@ -827,21 +987,42 @@ export class SaraEngine {
         wakeOnly: true,
         spokenReply: 'Oi! Pode falar o comando para a SARA.',
         steps: [] as string[],
+        brainDiagnostic: null,
+      };
+    }
+
+    const ctx: RunContext = { tvNeedsBootWait: false, tvBootedThisRun: false };
+
+    if (this.brain.memoria.acaoPendente) {
+      const brainRes = this.brain.conversar(parsed.command, this.now());
+      const actionErrors = await this.executeBrainActions(brainRes.acoes, ctx, onProgress);
+      const steps = [brainRes.resposta, ...actionErrors];
+      if (onUiSync) onUiSync(this.state);
+      return {
+        handled: true,
+        wakeOnly: false,
+        spokenReply: steps.join(' '),
+        steps,
+        brainDiagnostic: brainRes.diagnostico,
       };
     }
 
     const intents = parseCompoundIntents(parsed.command);
     if (intents.length === 0) {
+      const brainRes = this.brain.conversar(parsed.command, this.now());
+      const actionErrors = await this.executeBrainActions(brainRes.acoes, ctx, onProgress);
+      const steps = [brainRes.resposta, ...actionErrors];
+      if (onUiSync) onUiSync(this.state);
       return {
         handled: true,
         wakeOnly: false,
-        spokenReply: 'Não entendi o comando. Tente dizer, por exemplo: Quem é você ou SARA, ligue a TV e coloque no YouTube.',
-        steps: [] as string[],
+        spokenReply: steps.join(' '),
+        steps,
+        brainDiagnostic: brainRes.diagnostico,
       };
     }
 
     const replies: string[] = [];
-    const ctx: RunContext = { tvNeedsBootWait: false, tvBootedThisRun: false };
 
     for (const intent of intents) {
       try {
@@ -861,6 +1042,7 @@ export class SaraEngine {
       wakeOnly: false,
       spokenReply: replies.join(' '),
       steps: replies,
+      brainDiagnostic: null,
     };
   }
 }

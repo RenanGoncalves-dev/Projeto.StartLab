@@ -23,6 +23,7 @@ interface SmartLabContextValue {
   setMode: (mode: TransportMode) => void;
   bleConnected: boolean;
   bleDeviceName: string;
+  bleDeviceId: string;
   discoveredBle: BleDiscoveredDevice[];
   scanBle: () => Promise<void>;
   pickBleNative: () => Promise<void>;
@@ -41,6 +42,16 @@ interface SmartLabContextValue {
 
 const SmartLabContext = createContext<SmartLabContextValue | null>(null);
 
+function isLeafNodeBleName(name: string): boolean {
+  const lower = name.toLowerCase();
+  if (lower.includes('central')) return false;
+  return (
+    lower.includes('smartlab-tv') ||
+    lower.includes('smartlab-tomada') ||
+    lower.includes('smartlab-bocal')
+  );
+}
+
 export function SmartLabProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const client = useMemo(() => new CentralClient(), []);
@@ -49,6 +60,7 @@ export function SmartLabProvider({ children }: { children: React.ReactNode }) {
   const [mode, setModeState] = useState<TransportMode>(client.mode);
   const [bleConnected, setBleConnected] = useState<boolean>(client.ble.isConnected());
   const [bleDeviceName, setBleDeviceName] = useState<string>(client.ble.getDeviceName());
+  const [bleDeviceId, setBleDeviceId] = useState<string>(client.ble.getDeviceId());
   const [discoveredBle, setDiscoveredBle] = useState<BleDiscoveredDevice[]>([]);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
   const [globalStatus, setGlobalStatusState] = useState<{ text: string; isError: boolean }>({
@@ -75,11 +87,12 @@ export function SmartLabProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    client.ble.onStatusChange = (connected, name) => {
+    client.ble.onStatusChange = (connected, name, deviceId) => {
       setBleConnected(connected);
       setBleDeviceName(name);
+      setBleDeviceId(deviceId || '');
       if (connected) {
-        setGlobalStatus(`Conectado à Central BLE: ${name}`);
+        setGlobalStatus(`Conectado à Central BLE: ${name} (nós via ESP-NOW)`);
         void queryClient.invalidateQueries({ queryKey: ['central-peers'] });
         void queryClient.invalidateQueries({ queryKey: ['central-status'] });
       }
@@ -171,6 +184,13 @@ export function SmartLabProvider({ children }: { children: React.ReactNode }) {
         void queryClient.invalidateQueries();
         return;
       }
+      if (found.every((d) => isLeafNodeBleName(d.name))) {
+        setGlobalStatus(
+          'SmartLab-Central não encontrada no scan BLE. Verifique se a Central está ligada (TV, Tomada e Bocal respondem via ESP-NOW pela Central).',
+          true
+        );
+        return;
+      }
       const hasFallback = found.some((d) => d.isFallback);
       setGlobalStatus(
         hasFallback
@@ -187,6 +207,13 @@ export function SmartLabProvider({ children }: { children: React.ReactNode }) {
       setGlobalStatus('Abrindo seletor BLE nativo...');
       const dev = await client.ble.pickDeviceNative();
       setDiscoveredBle((prev) => [dev, ...prev.filter((d) => d.deviceId !== dev.deviceId)]);
+      if (isLeafNodeBleName(dev.name)) {
+        setGlobalStatus(
+          'Selecione a placa SmartLab-Central no Bluetooth. TV, Tomada e Bocal já são controlados via ESP-NOW pela Central.',
+          true
+        );
+        return;
+      }
       await client.ble.connect(dev);
       void queryClient.invalidateQueries();
     } catch (err) {
@@ -265,6 +292,7 @@ export function SmartLabProvider({ children }: { children: React.ReactNode }) {
         setMode,
         bleConnected,
         bleDeviceName,
+        bleDeviceId,
         discoveredBle,
         scanBle,
         pickBleNative,

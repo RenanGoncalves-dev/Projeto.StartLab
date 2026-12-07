@@ -655,10 +655,9 @@ void setup() {
   loadSettingsFromNVS();
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(true);
-  smartlabBleInit("SmartLab-TV");
   setupConnectivity();
   smartlabEspNowInit(SL_ROLE_TV_BUZZER, "SmartLab-TV");
-  smartlabBleRestartAdvertising();
+  smartlabBleInit("SmartLab-TV");
   setupWebServer();
 }
 
