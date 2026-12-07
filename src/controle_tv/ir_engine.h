@@ -17,6 +17,8 @@ static uint8_t activeProfile = PROFILE_RC6;
 static uint8_t activeNecSub = NEC_SUB_02FD;
 static bool rc5Toggle = false;
 static bool rc6Toggle = false;
+static bool tvPowerOn = false;
+static bool tvPowerKnown = false;
 static char lastSignalSummary[128] = "Nenhum comando enviado ainda.";
 
 inline void copyStr(char* dst, size_t dstSize, const char* src) {
@@ -84,19 +86,61 @@ inline const char* getProfileLabel(uint8_t profile, uint8_t necSub) {
   }
 }
 
+inline const char* getTvPowerStateCode() {
+  if (!tvPowerKnown) return "unknown";
+  return tvPowerOn ? "on" : "off";
+}
+
+inline void setTvPowerState(bool on, bool known, bool updateSummary = false) {
+  bool nextOn = known ? on : false;
+  bool changed = (tvPowerOn != nextOn || tvPowerKnown != known);
+  tvPowerOn = nextOn;
+  tvPowerKnown = known;
+
+  if (changed && preferences.begin(NVS_NAMESPACE, false)) {
+    preferences.putBool("tv_known", tvPowerKnown);
+    preferences.putBool("tv_power", tvPowerOn);
+    preferences.end();
+  }
+
+  if (updateSummary) {
+    if (!tvPowerKnown) {
+      copyStr(lastSignalSummary, sizeof(lastSignalSummary), "Estado da TV: nao informado");
+    } else if (tvPowerOn) {
+      copyStr(lastSignalSummary, sizeof(lastSignalSummary), "Estado informado: TV LIGADA (sem IR)");
+    } else {
+      copyStr(lastSignalSummary, sizeof(lastSignalSummary), "Estado informado: TV DESLIGADA (sem IR)");
+    }
+  }
+
+  if (changed && Serial) {
+    Serial.printf("[TV] Estado atualizado: %s\n", getTvPowerStateCode());
+  }
+}
+
 inline void loadSettingsFromNVS() {
   uint8_t savedProfile = PROFILE_RC6;
   uint8_t savedNecSub = NEC_SUB_02FD;
+  bool savedKnown = false;
+  bool savedPower = false;
   if (preferences.begin(NVS_NAMESPACE, false)) {
     savedProfile = preferences.getUChar("profile", PROFILE_RC6);
     savedNecSub = preferences.getUChar("nec_sub", NEC_SUB_02FD);
+    savedKnown = preferences.getBool("tv_known", false);
+    savedPower = preferences.getBool("tv_power", false);
     preferences.end();
   }
 
   activeProfile = (savedProfile <= PROFILE_NEC) ? savedProfile : PROFILE_RC6;
   activeNecSub = (savedNecSub <= NEC_SUB_20DF) ? savedNecSub : NEC_SUB_02FD;
+  tvPowerKnown = savedKnown;
+  tvPowerOn = savedKnown ? savedPower : false;
 
-  Serial.printf("[NVS] Perfil carregado: %s\n", getProfileLabel(activeProfile, activeNecSub));
+  if (Serial) {
+    Serial.printf("[NVS] Perfil carregado: %s | TV: %s\n",
+                  getProfileLabel(activeProfile, activeNecSub),
+                  getTvPowerStateCode());
+  }
 }
 
 inline void saveSettingsToNVS(uint8_t profile, uint8_t necSub) {
@@ -194,10 +238,25 @@ inline IrSendReport dispatchProfileCommand(uint8_t profile, uint8_t necSub, cons
   }
 
   if (rep.ok) {
+    if (strcmp(btn, "power") == 0) {
+      setTvPowerState(tvPowerKnown ? !tvPowerOn : true, true, false);
+    } else if (strcmp(btn, "power_on") == 0) {
+      setTvPowerState(true, true, false);
+    } else if (strcmp(btn, "power_off") == 0) {
+      setTvPowerState(false, true, false);
+    } else if (strcmp(btn, "youtube") == 0 || strcmp(btn, "netflix") == 0 ||
+               strcmp(btn, "prime") == 0 || strcmp(btn, "home") == 0 ||
+               strcmp(btn, "smarttv") == 0) {
+      if (!tvPowerKnown || !tvPowerOn) {
+        setTvPowerState(true, true, false);
+      }
+    }
     snprintf(lastSignalSummary, sizeof(lastSignalSummary),
              "%s %s (%u bits) [%s]",
              rep.protocol, rep.hexCode, rep.bits, rep.button);
-    Serial.printf("[IR] %s\n", lastSignalSummary);
+    if (Serial) {
+      Serial.printf("[IR] %s\n", lastSignalSummary);
+    }
   }
   return rep;
 }

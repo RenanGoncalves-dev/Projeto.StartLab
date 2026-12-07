@@ -1,12 +1,13 @@
 import { DEFAULT_SCENES } from '@smartlab/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useSmartLab } from '../hooks/useSmartLab.js';
+import { useSmartLab, type TabKey } from '../hooks/useSmartLab.js';
+import { IconBulb, IconPrinter, IconSparkles, IconTv } from './Icons.js';
 
-export function CentralMeshTab() {
-  const { client, mode, bleConnected, runScene } = useSmartLab();
+export function CentralMeshTab({ onNavigate }: { onNavigate?: (tab: TabKey) => void }) {
+  const { client, mode, bleConnected, runScene, saraState } = useSmartLab();
   const queryClient = useQueryClient();
-  const [statusMsg, setStatusMsg] = useState('Pronto para consultar a Central.');
+  const [statusMsg, setStatusMsg] = useState('');
   const [statusErr, setStatusErr] = useState(false);
 
   const canQuery = mode !== 'ble' || bleConnected;
@@ -28,10 +29,10 @@ export function CentralMeshTab() {
   const handleDiscover = async () => {
     try {
       setStatusErr(false);
-      setStatusMsg('Enviando broadcast ESP-NOW pela Central...');
+      setStatusMsg('Buscando dispositivos na rede ESP-NOW...');
       const data = await client.discoverPeers();
       queryClient.setQueryData(['central-peers', mode, bleConnected], data);
-      setStatusMsg(`Descoberta concluída: ${data.peers.length} nó(s) listado(s).`);
+      setStatusMsg(`${data.peers.length} dispositivo(s) encontrado(s).`);
     } catch (err) {
       setStatusErr(true);
       setStatusMsg(err instanceof Error ? err.message : 'Erro na descoberta ESP-NOW');
@@ -41,8 +42,8 @@ export function CentralMeshTab() {
   const handlePing = async (mac: string) => {
     try {
       setStatusErr(false);
-      const res = await client.sendMeshRaw(mac, 'status');
-      setStatusMsg(`Resposta de ${mac}: ${JSON.stringify(res)}`);
+      await client.sendMeshRaw(mac, 'status');
+      setStatusMsg(`Dispositivo ${mac} respondeu online.`);
     } catch (err) {
       setStatusErr(true);
       setStatusMsg(err instanceof Error ? err.message : 'Sem resposta ESP-NOW');
@@ -55,112 +56,178 @@ export function CentralMeshTab() {
       const res = await runScene(sceneId);
       setStatusMsg(
         res.ok === false
-          ? `Cena ${label} falhou: ${String(res.message || 'verifique os nós')}`
-          : `Cena ${label} executada (${String(res.applied ?? '')}/${String(res.total ?? '')} etapas).`
+          ? `Cena "${label}" falhou.`
+          : `Cena "${label}" ativada (${String(res.applied ?? '')}/${String(res.total ?? '')}).`
       );
     } catch (err) {
       setStatusErr(true);
-      setStatusMsg(err instanceof Error ? err.message : 'Erro ao executar cena');
+      setStatusMsg(err instanceof Error ? err.message : 'Erro ao ativar cena');
     }
   };
 
   const central = centralStatusQuery.data;
   const peers = peersQuery.data?.peers ?? [];
 
+  const tvLabel = !saraState.tv.powerKnown
+    ? 'Toque p/ abrir'
+    : saraState.tv.powerOn
+      ? 'Ligada'
+      : 'Desligada';
+
   return (
     <div className="stack">
       <section className="card">
         <div className="header-top">
-          <h2 className="section-title">Central ESP-NOW</h2>
-          <span className={`badge ${central?.ok ? 'ok' : 'off'}`}>
-            {central?.ok ? `Canal ${central.channel ?? '-'}` : 'Aguardando'}
+          <div>
+            <div className="eyebrow">Ambiente SmartLab</div>
+            <h2 className="section-title">Acesso Rápido</h2>
+          </div>
+          <span className={`badge ${central?.ok ? 'ok' : ''}`}>
+            {central?.ok ? `${peers.filter((p) => p.online).length} online` : 'Local'}
           </span>
         </div>
 
-        <div className={`status-line ${statusErr ? 'error' : 'ok'}`} role="status" aria-live="polite">
-          {statusMsg}
-        </div>
+        <div className="device-quick-grid">
+          <button
+            type="button"
+            className={`device-tile ${saraState.tv.powerKnown && saraState.tv.powerOn ? 'active' : ''}`}
+            onClick={() => onNavigate?.('tv')}
+          >
+            <span className="tile-icon">
+              <IconTv width={20} height={20} />
+            </span>
+            <span className="tile-meta">
+              <strong>TV &amp; Som</strong>
+              <small>{tvLabel}</small>
+            </span>
+          </button>
 
-        {central && (
-          <div className="peer-card">
-            <div>
-              <strong>{central.name || 'SmartLab-Central'}</strong> ({central.ip || '-'})
-            </div>
-            <div>
-              MAC: <code>{central.mac || '-'}</code>
-            </div>
-            <div className="status-line">
-              Modo: {central.apMode ? 'Access Point local' : 'Wi-Fi STA'} | Uptime: {central.uptimeSec ?? 0}s
-            </div>
-          </div>
-        )}
+          <button
+            type="button"
+            className={`device-tile ${saraState.tomada.on ? 'active' : ''}`}
+            onClick={() => onNavigate?.('tomada')}
+          >
+            <span className="tile-icon">
+              <IconPrinter width={20} height={20} />
+            </span>
+            <span className="tile-meta">
+              <strong>3D Print</strong>
+              <small>{saraState.tomada.on ? saraState.tomada.stateLabel : 'Desligada'}</small>
+            </span>
+          </button>
 
-        <button type="button" className="btn btn-primary" onClick={() => void handleDiscover()}>
-          Descobrir nós ESP-NOW
-        </button>
-
-        <div className="peer-list">
-          {peers.length === 0 ? (
-            <div className="status-line">Nenhum nó ESP-NOW descoberto ainda.</div>
-          ) : (
-            peers.map((peer) => (
-              <div key={peer.mac} className="peer-card">
-                <div className="header-top">
-                  <strong>
-                    {peer.name} ({peer.role})
-                  </strong>
-                  <span className={`badge ${peer.online ? 'ok' : 'off'}`}>
-                    {peer.online ? 'Online' : 'Offline'} · v{peer.proto}
-                  </span>
-                </div>
-                <div>
-                  <code>{peer.mac}</code>
-                </div>
-                <div className="status-line">
-                  Status: {peer.status || '-'} ({peer.ageSec}s)
-                </div>
-                <div className="peer-actions">
-                  <button
-                    type="button"
-                    className="btn btn-small"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(peer.mac);
-                      setStatusErr(false);
-                      setStatusMsg(`MAC copiado: ${peer.mac}`);
-                    }}
-                  >
-                    Copiar MAC
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-small"
-                    onClick={() => void handlePing(peer.mac)}
-                  >
-                    Ping ESP-NOW
-                  </button>
-                </div>
-              </div>
-            ))
-          )}
+          <button
+            type="button"
+            className={`device-tile ${saraState.bocal.on ? 'active-amber' : ''}`}
+            onClick={() => onNavigate?.('bocal')}
+          >
+            <span className="tile-icon">
+              <IconBulb width={20} height={20} />
+            </span>
+            <span className="tile-meta">
+              <strong>Lâmpada</strong>
+              <small>{saraState.bocal.on ? 'Acesa' : 'Apagada'}</small>
+            </span>
+          </button>
         </div>
       </section>
 
       <section className="card">
-        <h2 className="section-title">Cenas rápidas via Central</h2>
-        <div className="stack-sm">
+        <div className="header-top">
+          <div>
+            <div className="eyebrow">Automações</div>
+            <h2 className="section-title">Cenas do Laboratório</h2>
+          </div>
+          <IconSparkles width={18} height={18} />
+        </div>
+
+        {statusMsg && (
+          <div className={`status-line ${statusErr ? 'error' : 'ok'}`} role="status" aria-live="polite">
+            {statusMsg}
+          </div>
+        )}
+
+        <div className="scene-grid">
           {DEFAULT_SCENES.map((scene) => (
             <button
               key={scene.id}
               type="button"
-              className="btn scene-btn"
+              className="scene-card"
               onClick={() => void handleRunScene(scene.id, scene.name)}
             >
-              <strong>{scene.name}</strong>
-              <small>{scene.description}</small>
+              <div className="scene-card-text">
+                <strong>{scene.name}</strong>
+                <small>{scene.description}</small>
+              </div>
+              <span className="badge">Ativar</span>
             </button>
           ))}
         </div>
       </section>
+
+      <details className="clean-drawer">
+        <summary>
+          <span>Malha ESP-NOW ({peers.length} nós)</span>
+        </summary>
+        <div className="clean-drawer-body">
+          {central && (
+            <div className="slot-row">
+              <div className="slot-meta">
+                <strong>{central.name || 'SmartLab-Central'}</strong>
+                <small>
+                  IP {central.ip || '-'} · Canal {central.channel ?? '-'} · {central.mac || '-'}
+                </small>
+              </div>
+              <span className="badge ok">{central.apMode ? 'AP' : 'Wi-Fi'}</span>
+            </div>
+          )}
+
+          <button type="button" className="btn btn-primary btn-small" onClick={() => void handleDiscover()}>
+            Atualizar descoberta ESP-NOW
+          </button>
+
+          <div className="peer-list">
+            {peers.length === 0 ? (
+              <div className="status-line">Nenhum nó listado pela Central ainda.</div>
+            ) : (
+              peers.map((peer) => (
+                <div key={peer.mac} className="peer-card">
+                  <div className="header-top">
+                    <strong>{peer.name}</strong>
+                    <span className={`badge ${peer.online ? 'ok' : 'off'}`}>
+                      {peer.online ? 'Online' : 'Offline'}
+                    </span>
+                  </div>
+                  <div className="header-top">
+                    <code>{peer.mac}</code>
+                    <small style={{ color: 'var(--muted)' }}>{peer.status || peer.role}</small>
+                  </div>
+                  <div className="peer-actions">
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(peer.mac);
+                        setStatusErr(false);
+                        setStatusMsg(`MAC copiado: ${peer.mac}`);
+                      }}
+                    >
+                      Copiar MAC
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      onClick={() => void handlePing(peer.mac)}
+                    >
+                      Testar Ping
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </details>
     </div>
   );
 }

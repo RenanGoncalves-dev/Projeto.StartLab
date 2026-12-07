@@ -69,7 +69,7 @@ inline bool lookupCmd32(const Cmd32Entry* table, size_t count, const char* btn, 
 // Comandos < 0x40 usam RC5 padrao (12 bits); comandos >= 0x40 usam RC5X (13 bits).
 inline bool getRC5Command(const char* btn, uint8_t& outCmd) {
   static constexpr Cmd8Entry kTable[] = {
-    {"power",    0x0C}, {"mute",     0x0D}, {"vol_up",   0x10}, {"vol_down", 0x11},
+    {"power",    0x0C}, {"power_on", 0x3F}, {"power_off", 0x3D}, {"mute",     0x0D}, {"vol_up",   0x10}, {"vol_down", 0x11},
     {"ch_up",    0x20}, {"ch_down",  0x21}, {"source",   0x38}, {"menu",     0x3B},
     {"home",     0x3B}, {"settings", 0x3B}, {"back",     0x0A}, {"exit",     0x0A},
     {"info",     0x0F}, {"guide",    0x2F}, {"options",  0x40}, {"smarttv",  0x3B},
@@ -85,7 +85,7 @@ inline bool getRC5Command(const char* btn, uint8_t& outCmd) {
 // Perfil B (RC6 Mode 0 - 20 bits, endereco 0x00) - controle RC4154301/01 (58PUG6654/78)
 inline bool getRC6Command(const char* btn, uint8_t& outCmd) {
   static constexpr Cmd8Entry kTable[] = {
-    {"power",    0x0C}, {"mute",     0x0D}, {"vol_up",   0x10}, {"vol_down", 0x11},
+    {"power",    0x0C}, {"power_on", 0x3F}, {"power_off", 0x3D}, {"mute",     0x0D}, {"vol_up",   0x10}, {"vol_down", 0x11},
     {"ch_up",    0x20}, {"ch_down",  0x21}, {"source",   0x38}, {"menu",     0x54},
     {"home",     0x54}, {"settings", 0xBF}, {"options",  0x40}, {"back",     0x0A},
     {"exit",     0x9F}, {"info",     0x0F}, {"guide",    0xCC}, {"smarttv",  0xB8},

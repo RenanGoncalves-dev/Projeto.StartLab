@@ -1,9 +1,16 @@
 import { CENTRAL_DEFAULTS, inferNodeKeyFromRole, type NodeKey } from '@smartlab/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useSmartLab } from '../hooks/useSmartLab.js';
+import { useSmartLab, type TabKey } from '../hooks/useSmartLab.js';
+import { IconBluetooth, IconMic, IconSliders, IconWifi } from './Icons.js';
 
-export function ConnectionBar({ onOpenSara }: { onOpenSara: () => void }) {
+export function ConnectionBar({
+  onOpenSara,
+  activeTab,
+}: {
+  onOpenSara: () => void;
+  activeTab?: TabKey;
+}) {
   const {
     client,
     mode,
@@ -23,6 +30,7 @@ export function ConnectionBar({ onOpenSara }: { onOpenSara: () => void }) {
 
   const [centralUrlInput, setCentralUrlInput] = useState(client.centralUrl);
   const [apiUrlInput, setApiUrlInput] = useState(client.apiUrl);
+  const [connExpanded, setConnExpanded] = useState(false);
 
   const peersQuery = useQuery({
     queryKey: ['central-peers', mode, bleConnected],
@@ -45,188 +53,234 @@ export function ConnectionBar({ onOpenSara }: { onOpenSara: () => void }) {
     setCentralUrlInput(saved.centralUrl);
     setApiUrlInput(saved.apiUrl);
     await testConnection();
+    setConnExpanded(false);
   };
 
   const useApHost = async () => {
     const saved = client.saveUrls(CENTRAL_DEFAULTS.apHost, apiUrlInput);
     setCentralUrlInput(saved.centralUrl);
     await testConnection();
+    setConnExpanded(false);
   };
 
-  const queryErrorText =
-    peersQuery.isError && peersQuery.error instanceof Error ? peersQuery.error.message : '';
+  const isHealthy = mode === 'ble' ? bleConnected : !peersQuery.isError;
+  const connLabel =
+    mode === 'ble'
+      ? bleConnected
+        ? 'BLE · Ativo'
+        : 'BLE · Off'
+      : mode === 'wifi'
+        ? 'Wi-Fi'
+        : wsConnected
+          ? 'API · Live'
+          : 'API';
 
   return (
-    <header className="header">
-      <div className="header-top">
-        <div className="brand">
-          <span className="brand-dot" aria-hidden="true" />
-          <span>SmartLab Central</span>
-        </div>
-        <div className="header-actions">
-          <button type="button" className="btn btn-primary btn-small" onClick={onOpenSara}>
-            SARA
-          </button>
-          <div className="mode-switch" role="group" aria-label="Modo de conexão">
-            <button
-              type="button"
-              className={`mode-btn ${mode === 'ble' ? 'active' : ''}`}
-              aria-pressed={mode === 'ble'}
-              onClick={() => setMode('ble')}
-            >
-              BLE
-            </button>
-            <button
-              type="button"
-              className={`mode-btn ${mode === 'wifi' ? 'active' : ''}`}
-              aria-pressed={mode === 'wifi'}
-              onClick={() => setMode('wifi')}
-            >
-              Wi-Fi
-            </button>
-            <button
-              type="button"
-              className={`mode-btn ${mode === 'api' ? 'active' : ''}`}
-              aria-pressed={mode === 'api'}
-              onClick={() => setMode('api')}
-            >
-              API
-            </button>
+    <header className="topbar">
+      <div className="topbar-row">
+        <div className="brand-lockup">
+          <div className="brand">
+            <span className={`brand-dot ${isHealthy ? '' : 'idle'}`} aria-hidden="true" />
+            <span>SmartLab</span>
+          </div>
+          <div className="telemetry-strip" aria-label="Status dos nós ESP-NOW">
+            {(['tv', 'tomada', 'bocal'] as NodeKey[]).map((key) => {
+              const online = Boolean(peersByNode.get(key)?.online);
+              const label = key === 'tv' ? 'TV' : key === 'tomada' ? '3D' : 'Luz';
+              return (
+                <span key={key} className={`node-led ${online ? 'online' : ''}`}>
+                  {label}
+                </span>
+              );
+            })}
           </div>
         </div>
-      </div>
 
-      <div
-        className={`status-line ${globalStatus.isError || queryErrorText ? 'error' : 'ok'}`}
-        role="status"
-        aria-live="polite"
-      >
-        {queryErrorText ? `${globalStatus.text} | Erro: ${queryErrorText}` : globalStatus.text}
-      </div>
-
-      {mode === 'ble' ? (
-        <div className="conn-panel">
-          <div className="grid-2">
-            <button type="button" className="btn btn-primary btn-small" onClick={() => void scanBle()}>
-              Escanear Central BLE
+        <div className="topbar-actions">
+          {activeTab !== 'sara' && (
+            <button
+              type="button"
+              className="conn-pill"
+              aria-label="Abrir assistente de voz SARA"
+              onClick={onOpenSara}
+            >
+              <IconMic width={15} height={15} />
+              <span>SARA</span>
             </button>
-            <button type="button" className="btn btn-small" onClick={() => void pickBleNative()}>
-              Seletor BLE nativo
-            </button>
-          </div>
-          <div className="slot-row">
-            <div className="slot-meta">
-              <strong>SmartLab-Central</strong>
-              <small>{bleConnected ? `Conectada: ${bleDeviceName}` : 'Desconectada'}</small>
-            </div>
-            {bleConnected && (
-              <button type="button" className="btn btn-danger btn-small" onClick={() => void disconnectBle()}>
-                Desconectar
-              </button>
+          )}
+          <button
+            type="button"
+            className={`conn-pill ${isHealthy ? 'connected' : ''}`}
+            aria-expanded={connExpanded}
+            onClick={() => setConnExpanded((prev) => !prev)}
+          >
+            {mode === 'ble' ? (
+              <IconBluetooth width={15} height={15} />
+            ) : mode === 'wifi' ? (
+              <IconWifi width={15} height={15} />
+            ) : (
+              <IconSliders width={15} height={15} />
             )}
-          </div>
-          <div className="status-line">
-            Conecte o Bluetooth apenas na SmartLab-Central. TV, Tomada 3D e Bocal funcionam ao mesmo tempo via ESP-NOW pela Central.
-          </div>
-          {discoveredBle.length > 0 && (
-            <div className="wifi-hosts">
-              {discoveredBle.map((dev) => {
-                const lower = dev.name.toLowerCase();
-                const isCentral = lower.includes('central');
-                const leafKey: NodeKey | null = isCentral
-                  ? null
-                  : lower.includes('smartlab-tv')
-                    ? 'tv'
-                    : lower.includes('smartlab-tomada')
-                      ? 'tomada'
-                      : lower.includes('smartlab-bocal')
-                        ? 'bocal'
-                        : null;
-                const isCurrent =
-                  bleConnected && (bleDeviceId ? bleDeviceId === dev.deviceId : bleDeviceName === dev.name);
-                const rssiText = dev.rssi !== null ? ` (${dev.rssi} dBm)` : '';
-
-                return (
-                  <div key={dev.deviceId} className="slot-row">
-                    <div className="slot-meta">
-                      <strong>{dev.name}</strong>
-                      <small>
-                        {leafKey !== null
-                          ? `Controlado pela SmartLab-Central via ESP-NOW (${dev.deviceId}${rssiText})`
-                          : `${dev.deviceId}${rssiText}${dev.isFallback ? ' (BLE próximo)' : ''}`}
-                      </small>
-                    </div>
-                    {leafKey !== null ? (
-                      <span className={`badge ${peersByNode.get(leafKey)?.online ? 'ok' : ''}`}>Via ESP-NOW</span>
-                    ) : isCurrent ? (
-                      <span className="badge ok">Conectada</span>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-small"
-                        onClick={() => void connectBle(dev)}
-                      >
-                        {isCentral ? 'Conectar Central' : 'Conectar'}
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
+            <span>{connLabel}</span>
+          </button>
         </div>
-      ) : (
-        <div className="conn-panel">
-          {mode === 'wifi' ? (
-            <div className="wifi-row">
-              <label htmlFor="centralHostInput">URL da Central ESP-NOW</label>
-              <input
-                id="centralHostInput"
-                type="text"
-                value={centralUrlInput}
-                onChange={(e) => setCentralUrlInput(e.target.value)}
-                placeholder="http://192.168.137.118"
-              />
-            </div>
-          ) : (
-            <div className="wifi-row">
-              <label htmlFor="apiHostInput">
-                URL da API Fastify {wsConnected ? '(WebSocket ativo)' : '(conectando WS...)'}
-              </label>
-              <input
-                id="apiHostInput"
-                type="text"
-                value={apiUrlInput}
-                onChange={(e) => setApiUrlInput(e.target.value)}
-                placeholder={CENTRAL_DEFAULTS.defaultApiUrl}
-              />
-            </div>
-          )}
-          <div className="grid-2">
-            <button type="button" className="btn btn-primary btn-small" onClick={() => void saveUrls()}>
-              Salvar e conectar
-            </button>
-            <button type="button" className="btn btn-small" onClick={() => void useApHost()}>
-              Usar AP 192.168.4.1
-            </button>
-          </div>
-          <div className="status-line">
-            No Android, use o IP da Central (ex: http://192.168.137.118) ou toque em Usar AP 192.168.4.1.
-          </div>
+      </div>
+
+      {mode === 'ble' && !bleConnected && !connExpanded && (
+        <div className="ble-banner">
+          <span>Central Bluetooth desconectada</span>
+          <button type="button" className="btn btn-primary btn-small" onClick={() => void scanBle()}>
+            Conectar
+          </button>
         </div>
       )}
 
-      <div className="peer-pills" aria-label="Status dos nós ESP-NOW">
-        {(['tv', 'tomada', 'bocal'] as NodeKey[]).map((key) => {
-          const info = peersByNode.get(key);
-          const label = key === 'tv' ? 'TV/Buzzer' : key === 'tomada' ? 'Tomada 3D' : 'Bocal';
-          return (
-            <span key={key} className={`badge ${info?.online ? 'ok' : 'off'}`}>
-              {label}: {info?.online ? 'online' : 'offline'}
-            </span>
-          );
-        })}
-      </div>
+      {connExpanded && (
+        <div className="conn-drawer">
+          <div className="segmented" role="group" aria-label="Modo de conexão">
+            <button
+              type="button"
+              className={`seg-btn ${mode === 'ble' ? 'active' : ''}`}
+              aria-pressed={mode === 'ble'}
+              onClick={() => setMode('ble')}
+            >
+              Bluetooth
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${mode === 'wifi' ? 'active' : ''}`}
+              aria-pressed={mode === 'wifi'}
+              onClick={() => setMode('wifi')}
+            >
+              Wi-Fi Direto
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${mode === 'api' ? 'active' : ''}`}
+              aria-pressed={mode === 'api'}
+              onClick={() => setMode('api')}
+            >
+              API Local
+            </button>
+          </div>
+
+          <div
+            className={`status-line ${globalStatus.isError ? 'error' : 'ok'}`}
+            role="status"
+            aria-live="polite"
+          >
+            {globalStatus.text}
+          </div>
+
+          {mode === 'ble' ? (
+            <div className="stack-sm">
+              <div className="grid-2">
+                <button type="button" className="btn btn-primary btn-small" onClick={() => void scanBle()}>
+                  Buscar Central
+                </button>
+                <button type="button" className="btn btn-small" onClick={() => void pickBleNative()}>
+                  Lista Nativa
+                </button>
+              </div>
+              <div className="slot-row">
+                <div className="slot-meta">
+                  <strong>{bleDeviceName || 'SmartLab-Central'}</strong>
+                  <small>{bleConnected ? 'Conectada via BLE + ESP-NOW' : 'Aguardando conexão'}</small>
+                </div>
+                {bleConnected && (
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-small"
+                    onClick={() => void disconnectBle()}
+                  >
+                    Desconectar
+                  </button>
+                )}
+              </div>
+              {discoveredBle.length > 0 && (
+                <div className="stack-sm">
+                  {discoveredBle.map((dev) => {
+                    const lower = dev.name.toLowerCase();
+                    const isCentral = lower.includes('central');
+                    const isLeaf =
+                      !isCentral &&
+                      (lower.includes('smartlab-tv') ||
+                        lower.includes('smartlab-tomada') ||
+                        lower.includes('smartlab-bocal'));
+                    const isCurrent =
+                      bleConnected &&
+                      (bleDeviceId ? bleDeviceId === dev.deviceId : bleDeviceName === dev.name);
+
+                    return (
+                      <div key={dev.deviceId} className="slot-row">
+                        <div className="slot-meta">
+                          <strong>{dev.name}</strong>
+                          <small>
+                            {isLeaf
+                              ? 'Roteado automaticamente pela Central'
+                              : dev.rssi !== null
+                                ? `Sinal ${dev.rssi} dBm`
+                                : dev.deviceId}
+                          </small>
+                        </div>
+                        {isLeaf ? (
+                          <span className="badge">ESP-NOW</span>
+                        ) : isCurrent ? (
+                          <span className="badge ok">Ativa</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-small"
+                            onClick={() => void connectBle(dev)}
+                          >
+                            Conectar
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="stack-sm">
+              {mode === 'wifi' ? (
+                <div className="wifi-row">
+                  <label htmlFor="centralHostInput">IP / Host da Central</label>
+                  <input
+                    id="centralHostInput"
+                    type="text"
+                    value={centralUrlInput}
+                    onChange={(e) => setCentralUrlInput(e.target.value)}
+                    placeholder="http://192.168.137.118"
+                  />
+                </div>
+              ) : (
+                <div className="wifi-row">
+                  <label htmlFor="apiHostInput">
+                    Servidor API {wsConnected ? '(tempo real ativo)' : ''}
+                  </label>
+                  <input
+                    id="apiHostInput"
+                    type="text"
+                    value={apiUrlInput}
+                    onChange={(e) => setApiUrlInput(e.target.value)}
+                    placeholder={CENTRAL_DEFAULTS.defaultApiUrl}
+                  />
+                </div>
+              )}
+              <div className="grid-2">
+                <button type="button" className="btn btn-primary btn-small" onClick={() => void saveUrls()}>
+                  Salvar e Testar
+                </button>
+                <button type="button" className="btn btn-small" onClick={() => void useApHost()}>
+                  AP 192.168.4.1
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </header>
   );
 }

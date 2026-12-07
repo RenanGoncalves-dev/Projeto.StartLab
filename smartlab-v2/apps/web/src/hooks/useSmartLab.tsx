@@ -6,6 +6,7 @@ import {
   type NodeKey,
   type SaraState,
   type TransportMode,
+  type TvStatus,
 } from '@smartlab/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -259,9 +260,14 @@ export function SmartLabProvider({ children }: { children: React.ReactNode }) {
     async (nodeKey: NodeKey, cmd: string, source: CommandSource = 'web') => {
       const res = await client.sendNodeCommand(nodeKey, cmd, source);
       appendLocalLog(source, nodeKey, cmd, res.ok !== false, res);
-      if (nodeKey === 'tv' && cmd.startsWith('tv:')) {
-        saraEngine.noteManualTvCommand(cmd.slice(3));
-        refreshSaraState();
+      if (nodeKey === 'tv') {
+        if (typeof res.powerOn === 'boolean') {
+          saraEngine.noteTvStatus(res as Partial<TvStatus>);
+          refreshSaraState();
+        } else if (cmd.startsWith('tv:')) {
+          saraEngine.noteManualTvCommand(cmd.slice(3));
+          refreshSaraState();
+        }
       }
       if (mode === 'api') {
         void queryClient.invalidateQueries({ queryKey: ['history'] });

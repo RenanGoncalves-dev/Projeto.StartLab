@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CentralPeersResponseSchema, SaraEngine, parseResilientJson, type NodeKey } from '../src/index.js';
+import {
+  CentralPeersResponseSchema,
+  SaraEngine,
+  computeSafePrinterCycle,
+  parseResilientJson,
+  type NodeKey,
+} from '../src/index.js';
 
 describe('SaraEngine (v2 Central ESP-NOW)', () => {
   function createHarness(fixedDate = new Date(2026, 11, 4, 10, 15, 0)) {
@@ -74,13 +80,52 @@ describe('SaraEngine (v2 Central ESP-NOW)', () => {
 
     const tv = await engine.executeTranscript('SARA, ligue a TV e coloque no YouTube', { requireWakeWord: true });
     expect(tv.spokenReply).toBe('Liguei a TV. Abri o YouTube na TV.');
-    expect(calls.filter((c) => c.node === 'tv').map((c) => c.cmd)).toEqual(['tv:power', 'tv:youtube']);
+    expect(calls.filter((c) => c.node === 'tv').map((c) => c.cmd)).toEqual(['tv:on', 'tv:youtube']);
 
-    const p1 = await engine.executeTranscript('iniciar impressao PLA', { requireWakeWord: false });
-    expect(p1.spokenReply).toContain('Iniciei o ciclo');
+    const p1 = await engine.executeTranscript('iniciar impressao 2 horas', { requireWakeWord: false });
+    expect(p1.spokenReply).toContain('margem segura');
+    expect(calls).toContainEqual({ node: 'tomada', cmd: 'start:7200,720,120,480' });
 
-    const p2 = await engine.executeTranscript('iniciar impressao PETG', { requireWakeWord: false });
+    const p2 = await engine.executeTranscript('iniciar impressao 1 hora', { requireWakeWord: false });
     expect(p2.spokenReply).toContain('já tem um ciclo ativo');
+  });
+
+  it('calcula margem segura automatica da impressora para diferentes duracoes', () => {
+    expect(computeSafePrinterCycle(10)).toMatchObject({
+      printSec: 10,
+      marginSec: 5,
+      postCalibSec: 5,
+      cooldownSec: 10,
+      totalSec: 30,
+    });
+    expect(computeSafePrinterCycle(1800)).toMatchObject({
+      printSec: 1800,
+      marginSec: 180,
+      postCalibSec: 120,
+      cooldownSec: 300,
+      totalSec: 2400,
+    });
+    expect(computeSafePrinterCycle(3600)).toMatchObject({
+      printSec: 3600,
+      marginSec: 360,
+      postCalibSec: 120,
+      cooldownSec: 300,
+      totalSec: 4380,
+    });
+    expect(computeSafePrinterCycle(7200)).toMatchObject({
+      printSec: 7200,
+      marginSec: 720,
+      postCalibSec: 120,
+      cooldownSec: 480,
+      totalSec: 8520,
+    });
+    expect(computeSafePrinterCycle(14400)).toMatchObject({
+      printSec: 14400,
+      marginSec: 900,
+      postCalibSec: 120,
+      cooldownSec: 720,
+      totalSec: 16140,
+    });
   });
 
   it('valida payload de peers da Central com Zod', () => {
@@ -119,10 +164,72 @@ describe('SaraEngine (v2 Central ESP-NOW)', () => {
     expect(res.brainDiagnostic!.intentDetectada).toBe('tv_volume_mais');
     expect(res.brainDiagnostic!.correcoes.length).toBeGreaterThanOrEqual(2);
     expect(calls.filter((c) => c.node === 'tv').map((c) => c.cmd)).toEqual([
-      'tv:power',
+      'tv:on',
       'tv:vol_up',
       'tv:vol_up',
     ]);
+  });
+
+  it('sincroniza estado da TV por voz sem emitir IR e respeita estado retornado pela placa', async () => {
+    const { engine, calls } = createHarness();
+
+    const syncOn = await engine.executeTranscript('SARA, a TV já está ligada', { requireWakeWord: true });
+    expect(syncOn.spokenReply).toContain('sem enviar infravermelho');
+    expect(calls).toContainEqual({ node: 'tv', cmd: 'tv:sync:on' });
+    expect(engine.state.tv.powerKnown).toBe(true);
+    expect(engine.state.tv.powerOn).toBe(true);
+
+    const callsBeforeOn = calls.length;
+    const redundantOn = await engine.executeTranscript('SARA, ligue a TV', { requireWakeWord: true });
+    expect(redundantOn.spokenReply).toBe('A TV já está ligada.');
+    expect(calls).toHaveLength(callsBeforeOn);
+
+    const syncOff = await engine.executeTranscript('SARA, a TV está desligada', { requireWakeWord: true });
+    expect(syncOff.spokenReply).toContain('sem enviar infravermelho');
+    expect(calls).toContainEqual({ node: 'tv', cmd: 'tv:sync:off' });
+    expect(engine.state.tv.powerOn).toBe(false);
+
+    const callsBeforeOff = calls.length;
+    const redundantOff = await engine.executeTranscript('SARA, desligue a TV', { requireWakeWord: true });
+    expect(redundantOff.spokenReply).toBe('A TV já está desligada.');
+    expect(calls).toHaveLength(callsBeforeOff);
+  });
+
+  it('evita toggle duplo quando o firmware responde STATE e faz fallback para firmware legado', async () => {
+    const fwStateCalls: string[] = [];
+    const fwStateEngine = new SaraEngine({
+      delayFn: async () => undefined,
+      transport: {
+        async sendNodeCommand(_node, cmd) {
+          fwStateCalls.push(cmd);
+          if (cmd === 'tv:on') {
+            return { ok: true, protocol: 'STATE', powerOn: true, powerKnown: true };
+          }
+          return { ok: true };
+        },
+      },
+    });
+    const r1 = await fwStateEngine.executeTranscript('SARA, ligue a TV', { requireWakeWord: true });
+    expect(r1.spokenReply).toBe('A TV já está ligada.');
+    expect(fwStateEngine.state.tv.powerOn).toBe(true);
+    expect(fwStateCalls).toEqual(['tv:on']);
+
+    const legacyCalls: string[] = [];
+    const legacyEngine = new SaraEngine({
+      delayFn: async () => undefined,
+      transport: {
+        async sendNodeCommand(_node, cmd) {
+          legacyCalls.push(cmd);
+          if (cmd === 'tv:on') {
+            return { ok: false, message: 'Botão não mapeado no Perfil B (RC6).' };
+          }
+          return { ok: true };
+        },
+      },
+    });
+    const r2 = await legacyEngine.executeTranscript('SARA, ligue a TV', { requireWakeWord: true });
+    expect(r2.spokenReply).toBe('Liguei a TV.');
+    expect(legacyCalls).toEqual(['tv:on', 'tv:power']);
   });
 
   it('aprende nova frase ao vivo pelo SaraBrain e aciona o bocal na Central', async () => {

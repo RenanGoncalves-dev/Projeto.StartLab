@@ -3,6 +3,8 @@ package br.smartlab.v2;
 import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -26,6 +28,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -33,6 +36,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @CapacitorPlugin(
     name = "SaraVoice",
@@ -61,6 +67,17 @@ public class SaraVoicePlugin extends Plugin {
     private String pendingSpeakText;
     private String pendingUtteranceId;
     private Runnable speakTimeoutRunnable;
+
+    private EdgeNeuralTts neuralTts;
+    private final ExecutorService neuralExecutor = Executors.newSingleThreadExecutor();
+    private final AtomicInteger speakGeneration = new AtomicInteger(0);
+    private MediaPlayer neuralPlayer;
+
+    @Override
+    public void load() {
+        super.load();
+        neuralTts = new EdgeNeuralTts(getContext().getApplicationContext());
+    }
 
     @SuppressWarnings("deprecation")
     private boolean isLegacyNetworkConnected(ConnectivityManager cm) {
@@ -491,6 +508,21 @@ public class SaraVoicePlugin extends Plugin {
     public void listVoices(PluginCall call) {
         mainHandler.post(() -> ensureTtsInitialized(() -> {
             JSArray arr = new JSArray();
+            String[][] neuralOptions = {
+                { "neural:" + EdgeNeuralTts.VOICE_THALITA, "pt-BR", "Thalita Neural (Stark)" },
+                { "neural:" + EdgeNeuralTts.VOICE_FRANCISCA, "pt-BR", "Francisca Neural (Stark)" },
+                { "neural:" + EdgeNeuralTts.VOICE_ANTONIO, "pt-BR", "Antonio Neural (Jarvis)" },
+            };
+            for (String[] nv : neuralOptions) {
+                JSObject nItem = new JSObject();
+                nItem.put("name", nv[0]);
+                nItem.put("locale", nv[1]);
+                nItem.put("quality", Voice.QUALITY_VERY_HIGH);
+                nItem.put("network", true);
+                nItem.put("neural", true);
+                nItem.put("isDefault", false);
+                arr.put(nItem);
+            }
             if (ttsReady && tts != null) {
                 Set<Voice> allVoices = null;
                 try {
@@ -560,6 +592,79 @@ public class SaraVoicePlugin extends Plugin {
         });
     }
 
+    private void releaseNeuralPlayer() {
+        if (neuralPlayer != null) {
+            try {
+                if (neuralPlayer.isPlaying()) {
+                    neuralPlayer.stop();
+                }
+            } catch (Exception ignored) {}
+            try {
+                neuralPlayer.release();
+            } catch (Exception ignored) {}
+            neuralPlayer = null;
+        }
+    }
+
+    private boolean wantsNeuralVoice(String voiceName) {
+        if (!isOnline() || neuralTts == null) return false;
+        if (voiceName == null || voiceName.trim().isEmpty()) return true;
+        String clean = voiceName.trim();
+        return "auto".equalsIgnoreCase(clean) || clean.startsWith("neural:") || EdgeNeuralTts.isNeuralVoiceId(clean);
+    }
+
+    private void speakWithNativeFallback(String cleanText, int gen) {
+        mainHandler.post(() -> {
+            if (gen != speakGeneration.get()) return;
+            pendingSpeakText = cleanText;
+            ensureTtsInitialized(() -> {
+                if (gen != speakGeneration.get()) return;
+                if (!ttsReady || tts == null) {
+                    finishSpeakCall(null);
+                    return;
+                }
+                if (pendingSpeakText != null) {
+                    triggerTtsSpeak(pendingSpeakText);
+                }
+            });
+        });
+    }
+
+    private void playNeuralAudioFile(File mp3File, String cleanText, int gen) {
+        mainHandler.post(() -> {
+            if (gen != speakGeneration.get()) return;
+            releaseNeuralPlayer();
+            try {
+                MediaPlayer mp = new MediaPlayer();
+                mp.setAudioAttributes(
+                    new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                );
+                mp.setDataSource(mp3File.getAbsolutePath());
+                mp.setOnCompletionListener(player -> {
+                    releaseNeuralPlayer();
+                    if (gen == speakGeneration.get()) {
+                        finishSpeakCall(null);
+                    }
+                });
+                mp.setOnErrorListener((player, what, extra) -> {
+                    releaseNeuralPlayer();
+                    speakWithNativeFallback(cleanText, gen);
+                    return true;
+                });
+                mp.prepare();
+                neuralPlayer = mp;
+                activeVoiceName = EdgeNeuralTts.normalizeVoiceName(preferredVoiceName);
+                mp.start();
+            } catch (Exception ex) {
+                releaseNeuralPlayer();
+                speakWithNativeFallback(cleanText, gen);
+            }
+        });
+    }
+
     @PluginMethod
     public void speak(PluginCall call) {
         String text = call.getString("text", "");
@@ -567,6 +672,7 @@ public class SaraVoicePlugin extends Plugin {
             call.resolve();
             return;
         }
+        String cleanText = text.trim();
         String voiceName = call.getString("voiceName", null);
         Double pitch = call.getDouble("pitch", null);
         Double rate = call.getDouble("rate", null);
@@ -582,28 +688,44 @@ public class SaraVoicePlugin extends Plugin {
                 ttsRate = clampFloat(rate.floatValue(), 0.6f, 1.6f);
             }
 
+            final int gen = speakGeneration.incrementAndGet();
+            releaseNeuralPlayer();
+            if (tts != null) {
+                try {
+                    tts.stop();
+                } catch (Exception ignored) {}
+            }
             if (pendingSpeakCall != null) {
                 pendingSpeakCall.resolve();
                 pendingSpeakCall = null;
             }
             pendingSpeakCall = call;
-            pendingSpeakText = text.trim();
 
-            ensureTtsInitialized(() -> {
-                if (!ttsReady || tts == null) {
-                    finishSpeakCall(null);
-                    return;
-                }
-                if (pendingSpeakText != null) {
-                    triggerTtsSpeak(pendingSpeakText);
-                }
-            });
+            if (wantsNeuralVoice(preferredVoiceName)) {
+                final String targetVoice = preferredVoiceName;
+                final float reqRate = ttsRate;
+                final float reqPitch = ttsPitch;
+                neuralExecutor.execute(() -> {
+                    if (gen != speakGeneration.get()) return;
+                    try {
+                        File mp3 = neuralTts.synthesizeToCache(cleanText, targetVoice, reqRate, reqPitch);
+                        playNeuralAudioFile(mp3, cleanText, gen);
+                    } catch (Exception err) {
+                        speakWithNativeFallback(cleanText, gen);
+                    }
+                });
+                return;
+            }
+
+            speakWithNativeFallback(cleanText, gen);
         });
     }
 
     @PluginMethod
     public void stopSpeaking(PluginCall call) {
         mainHandler.post(() -> {
+            speakGeneration.incrementAndGet();
+            releaseNeuralPlayer();
             if (tts != null) {
                 try {
                     tts.stop();
@@ -616,7 +738,10 @@ public class SaraVoicePlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        neuralExecutor.shutdownNow();
         mainHandler.post(() -> {
+            speakGeneration.incrementAndGet();
+            releaseNeuralPlayer();
             destroyRecognizerOnMain();
             if (speakTimeoutRunnable != null) {
                 mainHandler.removeCallbacks(speakTimeoutRunnable);

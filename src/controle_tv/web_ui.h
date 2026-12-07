@@ -322,8 +322,23 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
 
     <section id="tab-remote" class="panel active" role="tabpanel" aria-labelledby="tabBtn-remote">
       <div class="card">
+        <div class="profile-card">
+          <div class="profile-title">
+            <span>Estado atual da TV (IR)</span>
+            <span class="badge" id="tvPowerBadge">Não informado</span>
+          </div>
+          <div class="hint">Como o IR é unidirecional, informe o estado real sem disparar o botão Power:</div>
+          <div class="test-grid">
+            <button type="button" id="syncTvOnBtn" class="ir-btn btn-success">TV está Ligada</button>
+            <button type="button" id="syncTvOffBtn" class="ir-btn btn-power">TV está Desligada</button>
+          </div>
+        </div>
         <div class="top-row">
-          <button type="button" class="ir-btn btn-power" data-cmd="power">POWER</button>
+          <button type="button" class="ir-btn btn-success" data-cmd="on">Ligar TV</button>
+          <button type="button" class="ir-btn btn-power" data-cmd="off">Desligar TV</button>
+          <button type="button" class="ir-btn btn-warn" data-cmd="power">POWER (IR)</button>
+        </div>
+        <div class="test-grid">
           <button type="button" class="ir-btn" data-cmd="mute">MUDO</button>
           <button type="button" class="ir-btn btn-accent" data-cmd="source">SOURCE</button>
         </div>
@@ -559,10 +574,51 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       }
     }
 
+    function updateTvPowerBadge(powerOn, powerKnown) {
+      const badge = document.getElementById('tvPowerBadge');
+      if (!badge) return;
+      if (!powerKnown) {
+        badge.textContent = 'Não informado';
+        badge.style.background = '';
+        badge.style.borderColor = '';
+        badge.style.color = '';
+        return;
+      }
+      if (powerOn) {
+        badge.textContent = 'TV Ligada';
+        badge.style.background = 'rgba(34, 197, 94, 0.16)';
+        badge.style.borderColor = 'rgba(34, 197, 94, 0.5)';
+        badge.style.color = '#86efac';
+      } else {
+        badge.textContent = 'TV Desligada';
+        badge.style.background = 'rgba(239, 68, 68, 0.16)';
+        badge.style.borderColor = 'rgba(239, 68, 68, 0.5)';
+        badge.style.color = '#fca5a5';
+      }
+    }
+
+    async function syncTvState(powerState) {
+      vibrate();
+      try {
+        const data = await fetchJsonWithTimeout(`/api/tv-state?power=${encodeURIComponent(powerState)}`, 'POST');
+        if (data.ok) {
+          updateTvPowerBadge(data.powerOn, data.powerKnown);
+          setStatus(data.message || 'Estado da TV atualizado sem emitir IR');
+        } else {
+          setStatus(data.message || 'Erro ao atualizar estado da TV', true);
+        }
+      } catch {
+        setStatus('Erro de conexão ao atualizar estado da TV', true);
+      }
+    }
+
     async function loadStatus() {
       try {
         const data = await fetchJsonWithTimeout('/api/status');
         document.getElementById('profileBadge').textContent = data.profileName;
+        if (typeof data.powerOn === 'boolean') {
+          updateTvPowerBadge(data.powerOn, Boolean(data.powerKnown));
+        }
         highlightActiveCard(data.profile, data.necSub);
         if (data.lastSignal) setStatus(data.lastSignal);
       } catch {
@@ -574,8 +630,15 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
       vibrate();
       try {
         const data = await fetchJsonWithTimeout(`/api/command?btn=${encodeURIComponent(btn)}`, 'POST');
-        if (data.ok) setStatus(`Enviado [${btn.toUpperCase()}]: ${data.protocol} ${data.hexCode} (${data.bits} bits)`);
-        else setStatus(data.message || 'Falha ao enviar comando', true);
+        if (typeof data.powerOn === 'boolean') {
+          updateTvPowerBadge(data.powerOn, data.powerKnown !== false);
+        }
+        if (data.ok) {
+          if (data.protocol === 'STATE') setStatus(data.message || 'TV já estava neste estado (sem IR)');
+          else setStatus(`Enviado [${btn.toUpperCase()}]: ${data.protocol} ${data.hexCode} (${data.bits} bits)`);
+        } else {
+          setStatus(data.message || 'Falha ao enviar comando', true);
+        }
       } catch {
         setStatus('Falha de conexão com o ESP32', true);
       }
@@ -783,6 +846,8 @@ const char INDEX_HTML[] PROGMEM = R"rawliteral(
     });
 
     document.getElementById('numpadToggle').addEventListener('click', function() { toggleNumpad(this); });
+    document.getElementById('syncTvOnBtn').addEventListener('click', () => syncTvState('on'));
+    document.getElementById('syncTvOffBtn').addEventListener('click', () => syncTvState('off'));
     document.getElementById('saveProfileBtn').addEventListener('click', saveProfile);
     document.getElementById('sendCustomBtn').addEventListener('click', sendCustom);
     document.getElementById('sendTypeBtn').addEventListener('click', sendType);

@@ -54,6 +54,9 @@ export type CentralPeersResponse = z.infer<typeof CentralPeersResponseSchema>;
 
 export const TvStatusSchema = z.object({
   ok: z.boolean().optional(),
+  powerOn: z.boolean().optional(),
+  powerKnown: z.boolean().optional(),
+  powerState: z.enum(['on', 'off', 'unknown']).optional(),
   profile: z.number().optional(),
   necSub: z.number().optional(),
   profileName: z.string().optional(),
@@ -136,10 +139,19 @@ export const CommandLogEntrySchema = z.object({
 });
 export type CommandLogEntry = z.infer<typeof CommandLogEntrySchema>;
 
-export interface BambuPreset {
-  id: 'bench' | 'pla' | 'petg' | 'abs';
+export interface SafePrinterCycle {
+  printSec: number;
+  marginSec: number;
+  postCalibSec: number;
+  cooldownSec: number;
+  totalSec: number;
+  summary: string;
+}
+
+export interface PrinterDurationPreset {
+  id: 'bench' | '30m' | '1h' | '2h' | '4h';
   label: string;
-  values: [number, number, number, number];
+  printSec: number;
   hint: string;
 }
 

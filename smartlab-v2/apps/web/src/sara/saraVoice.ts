@@ -62,6 +62,9 @@ function saveVoiceConfig(cfg: { voiceName: string; profileId: string }) {
 function formatAndroidVoiceLabel(v: { name: string; locale: string; quality: number; network: boolean }): string {
   const raw = String(v.name || '');
   const lower = raw.toLowerCase();
+  if (lower.includes('thalita')) return 'Thalita Neural (Stark)';
+  if (lower.includes('francisca')) return 'Francisca Neural (Stark)';
+  if (lower.includes('antonio')) return 'Antônio Neural (Jarvis)';
   const suffix = raw.includes('#') ? raw.split('#').pop() || raw : raw;
   const qualityTxt = v.quality >= 400 ? 'alta' : 'padrão';
   const netTxt = v.network ? 'online' : 'local';

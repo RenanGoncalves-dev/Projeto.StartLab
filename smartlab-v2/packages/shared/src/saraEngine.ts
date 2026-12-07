@@ -1,5 +1,5 @@
-import { BAMBULAB_PRESETS, BUZZER_SONGS } from './protocol.js';
-import type { BocalStatus, BuzzerStatus, NodeKey, TomadaStatus } from './schemas.js';
+import { BUZZER_SONGS, computeSafePrinterCycle } from './protocol.js';
+import type { BocalStatus, BuzzerStatus, NodeKey, TomadaStatus, TvStatus } from './schemas.js';
 import {
   SaraBrain,
   type SaraBrainAction,
@@ -9,7 +9,6 @@ import {
 
 const STATE_STORAGE_KEY = 'smartlab_sara_v2_state';
 const LEARNED_PHRASES_KEY = 'smartlab_sara_v2_learned_phrases';
-const PRESET_MAP = Object.fromEntries(BAMBULAB_PRESETS.map((p) => [p.id, p]));
 
 const SONG_KEYWORDS: Record<string, string[]> = {
   evangelion: ['evangelion', 'cruel angel', 'eva', 'anime'],
@@ -53,6 +52,7 @@ const RE_WAKE = /\b(?:(?:oi|ola|ei|e ai|hey|fala)\s+)?(sara|saara|sarah|zara)\b/
 const RE_SELF_SUBJECT = /\b(?:o que significa|significa o que|quem (?:e|eh) (?:a )?|quem criou (?:a )?|quem desenvolveu (?:a )?|quem fez (?:a )?|como funciona (?:a )?)\s*(sara|saara|sarah|zara)\b/;
 const RE_POLITE_PREFIX = /^(?:por favor|pode|poderia|quero que voce|me faz um favor)\s+/i;
 const RE_STEP_COUNT = /\b(\d+|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez)\b/;
+const RE_HOUR_DURATION = /(\d+|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez)\s*(?:hora|horas|h)\b/;
 const RE_MIN_DURATION = /(\d+|um|uma|dois|duas|tres|quatro|cinco|dez|quinze|vinte|trinta)\s*(?:minuto|minutos|min)\b/;
 const RE_SEC_DURATION = /(\d+|um|uma|dois|duas|tres|quatro|cinco|dez|quinze|vinte|trinta)\s*(?:segundo|segundos|seg|s)\b/;
 const RE_YT_SEARCH = /\b(?:pesquis\w*|procur\w*|busc\w*)\s+(.+?)\s+(?:no|na)\s+youtube\b/;
@@ -76,9 +76,8 @@ const RE_BUZZER_WORDS = /\b(buzzer|musica|tocar|toca|toque|som)\b/;
 const RE_STOP_WORDS = /\b(para|parar|pare|silenciar|desligar|desliga|stop)\b/;
 const RE_PLAY_VERBS = /\b(toca|tocar|toque|coloca|coloque|poe|reproduz|buzzer|musica)\b/;
 const RE_OTHER_NODES = /\b(tv|televisao|impressora|tomada|luz|lampada|bocal)\b/;
-const RE_PRINTER_WORDS = /\b(impressora|tomada|impressao|bambu|3d)\b/;
-const RE_PRINTER_PRESETS = /\b(pla|petg|abs|asa|resfriamento|pos calibracao|bancada)\b/;
-const RE_PRINTER_START = /\b(inicia|iniciar|inicie|comeca|comecar|imprim|ciclo|preset)\b/;
+const RE_PRINTER_WORDS = /\b(impressora|tomada|impressao|3d)\b/;
+const RE_PRINTER_START = /\b(inicia|iniciar|inicie|comeca|comecar|imprim|ciclo)\b/;
 const RE_PRINTER_NEXT = /\b(avanca|avancar|proxima|pular|esfriar|resfriar|resfriamento|pos calibracao|finalizar etapa)\b/;
 const RE_PRINTER_ADD = /\b(adicion|soma|mais tempo|aumenta\w* tempo)\b/;
 const RE_LAMP_WORDS = /\b(luz|luzes|lampada|bocal|iluminacao)\b/;
@@ -98,6 +97,11 @@ const RE_SOURCE = /\b(hdmi|entrada|source|fonte)\b/;
 const RE_BACK = /\b(voltar|volta)\b/;
 const RE_BACK_SCOPE = /\b(tv|menu|tela)\b/;
 const RE_PLAY_PAUSE = /\b(pausar|pause|pausa|continuar|play)\b/;
+const RE_INTERROGATIVE_PREFIX = /^(?:qual|me diz se|verifica se|checa se|confere se|sera que|como esta)\b/;
+const RE_TV_SYNC_ON =
+  /\b(?:(?:a\s+)?(?:tv|televisao)\s+(?:ja\s+)?(?:esta|ta|fica|ficou)\s+(?:ligada|acesa)|(?:marca\w*|define|definir|ajusta\w*|corrig\w*|sincroniz\w*|informa\w*|avisa\w*|coloca\w*)\s+(?:o\s+estado\s+da\s+|estado\s+da\s+)?(?:a\s+)?(?:tv|televisao)\s+(?:como\s+|para\s+|em\s+)?ligada|estado\s+da\s+(?:tv|televisao)\s+(?:e\s+|eh\s+)?ligada)\b/;
+const RE_TV_SYNC_OFF =
+  /\b(?:(?:a\s+)?(?:tv|televisao)\s+(?:ja\s+)?(?:esta|ta|fica|ficou)\s+(?:desligada|apagada)|(?:marca\w*|define|definir|ajusta\w*|corrig\w*|sincroniz\w*|informa\w*|avisa\w*|coloca\w*)\s+(?:o\s+estado\s+da\s+|estado\s+da\s+)?(?:a\s+)?(?:tv|televisao)\s+(?:como\s+|para\s+|em\s+)?desligada|estado\s+da\s+(?:tv|televisao)\s+(?:e\s+|eh\s+)?desligada)\b/;
 
 const PING_PHRASES = new Set([
   '', 'oi', 'ola', 'ei', 'voce esta ai', 'ta ai', 'responde', 'responda', 'me ouve',
@@ -116,6 +120,7 @@ export interface SaraTransport {
 export interface SaraState {
   tv: {
     powerOn: boolean;
+    powerKnown: boolean;
     currentApp: string;
     muted: boolean;
     bootDelayMs: number;
@@ -150,6 +155,7 @@ export type SaraIntent =
   | { type: 'sara_thanks' }
   | { type: 'sara_goodbye' }
   | { type: 'scene_run'; sceneId: string; label: string }
+  | { type: 'tv_sync'; powerOn: boolean }
   | { type: 'tv_on' }
   | { type: 'tv_off' }
   | { type: 'tv_app'; app: 'youtube' | 'netflix' | 'prime' | 'home'; label: string }
@@ -164,7 +170,7 @@ export type SaraIntent =
   | { type: 'tv_play_pause' }
   | { type: 'buzzer_play'; songId: string; title: string }
   | { type: 'buzzer_stop' }
-  | { type: 'tomada_start'; presetId: string }
+  | { type: 'tomada_start'; printSec: number }
   | { type: 'tomada_next' }
   | { type: 'tomada_add'; sec: number }
   | { type: 'tomada_on' }
@@ -190,7 +196,7 @@ function createMemoryStorage(): SaraStorage {
 
 function defaultState(): SaraState {
   return {
-    tv: { powerOn: false, currentApp: 'none', muted: false, bootDelayMs: 5000 },
+    tv: { powerOn: false, powerKnown: false, currentApp: 'none', muted: false, bootDelayMs: 5000 },
     buzzer: { playing: false, id: '', title: '' },
     tomada: { on: false, state: 'OFF', stateLabel: 'Desligada' },
     bocal: { on: false, timerActive: false, remainingSec: 0 },
@@ -271,17 +277,31 @@ function parseStepCount(clause: string, fallback = 2): number {
 }
 
 function parseDurationSec(clause: string, defaultSec = 300): number {
+  let total = 0;
+  let matched = false;
+
+  const hourMatch = clause.match(RE_HOUR_DURATION);
+  if (hourMatch) {
+    const val = Number(hourMatch[1]) || PT_NUMBERS[hourMatch[1]] || 1;
+    total += Math.max(1, val) * 3600;
+    matched = true;
+  }
+
   const minMatch = clause.match(RE_MIN_DURATION);
   if (minMatch) {
     const val = Number(minMatch[1]) || PT_NUMBERS[minMatch[1]] || 1;
-    return Math.max(1, Math.round(val * 60));
+    total += Math.max(1, val) * 60;
+    matched = true;
   }
+
   const secMatch = clause.match(RE_SEC_DURATION);
   if (secMatch) {
     const val = Number(secMatch[1]) || PT_NUMBERS[secMatch[1]] || 10;
-    return Math.max(1, Math.round(val));
+    total += Math.max(1, val);
+    matched = true;
   }
-  return defaultSec;
+
+  return matched ? Math.max(1, Math.round(total)) : defaultSec;
 }
 
 function splitCompoundClauses(commandText: string): string[] {
@@ -303,6 +323,11 @@ function splitCompoundClauses(commandText: string): string[] {
 
 function parseSingleClause(clause: string): SaraIntent[] {
   if (!clause) return [];
+
+  if (!RE_INTERROGATIVE_PREFIX.test(clause)) {
+    if (RE_TV_SYNC_OFF.test(clause)) return [{ type: 'tv_sync', powerOn: false }];
+    if (RE_TV_SYNC_ON.test(clause)) return [{ type: 'tv_sync', powerOn: true }];
+  }
 
   if (RE_STATUS_QUERY.test(clause)) return [{ type: 'sara_status' }];
   if (RE_PING_QUERY.test(clause)) return [{ type: 'sara_ping' }];
@@ -343,13 +368,11 @@ function parseSingleClause(clause: string): SaraIntent[] {
     return [{ type: 'buzzer_play', songId: song.id, title: song.title }];
   }
 
-  if (RE_PRINTER_WORDS.test(clause) || RE_PRINTER_PRESETS.test(clause)) {
+  if (RE_PRINTER_WORDS.test(clause)) {
     if (RE_PRINTER_START.test(clause)) {
-      let presetId = 'pla';
-      if (clause.includes('petg')) presetId = 'petg';
-      else if (clause.includes('abs') || clause.includes('asa')) presetId = 'abs';
-      else if (clause.includes('bancada') || clause.includes('teste')) presetId = 'bench';
-      return [{ type: 'tomada_start', presetId }];
+      const printSec =
+        clause.includes('teste') || clause.includes('bancada') ? 10 : parseDurationSec(clause, 3600);
+      return [{ type: 'tomada_start', printSec }];
     }
     if (RE_PRINTER_NEXT.test(clause)) return [{ type: 'tomada_next' }];
     if (RE_PRINTER_ADD.test(clause)) return [{ type: 'tomada_add', sec: parseDurationSec(clause, 15) }];
@@ -515,23 +538,46 @@ export class SaraEngine {
     }
   }
 
+  noteTvStatus(data?: Partial<TvStatus> | null): void {
+    if (!data || typeof data.powerOn !== 'boolean') return;
+    this.state.tv.powerOn = Boolean(data.powerOn);
+    this.state.tv.powerKnown = typeof data.powerKnown === 'boolean' ? data.powerKnown : true;
+    if (!this.state.tv.powerOn) this.state.tv.currentApp = 'none';
+    this.saveState();
+  }
+
   noteManualTvCommand(btn: string): void {
     const cmd = String(btn || '').toLowerCase();
-    if (cmd === 'power') {
-      this.state.tv.powerOn = !this.state.tv.powerOn;
-      if (!this.state.tv.powerOn) this.state.tv.currentApp = 'none';
-    } else if (['youtube', 'netflix', 'prime', 'home'].includes(cmd)) {
+    if (cmd === 'sync:on' || cmd === 'on' || cmd === 'power_on') {
       this.state.tv.powerOn = true;
+      this.state.tv.powerKnown = true;
+    } else if (cmd === 'sync:off' || cmd === 'off' || cmd === 'power_off') {
+      this.state.tv.powerOn = false;
+      this.state.tv.powerKnown = true;
+      this.state.tv.currentApp = 'none';
+    } else if (cmd === 'sync:unknown') {
+      this.state.tv.powerOn = false;
+      this.state.tv.powerKnown = false;
+      this.state.tv.currentApp = 'none';
+    } else if (cmd === 'power') {
+      this.state.tv.powerOn = this.state.tv.powerKnown ? !this.state.tv.powerOn : true;
+      this.state.tv.powerKnown = true;
+      if (!this.state.tv.powerOn) this.state.tv.currentApp = 'none';
+    } else if (['youtube', 'netflix', 'prime', 'home', 'smarttv'].includes(cmd)) {
+      this.state.tv.powerOn = true;
+      this.state.tv.powerKnown = true;
       this.state.tv.currentApp = cmd;
     } else if (cmd === 'mute') {
       this.state.tv.powerOn = true;
+      this.state.tv.powerKnown = true;
       this.state.tv.muted = !this.state.tv.muted;
     }
     this.saveState();
   }
 
-  setTvPowerManual(powerOn: boolean): void {
-    this.state.tv.powerOn = Boolean(powerOn);
+  setTvPowerManual(powerOn: boolean, powerKnown = true): void {
+    this.state.tv.powerOn = Boolean(powerKnown ? powerOn : false);
+    this.state.tv.powerKnown = Boolean(powerKnown);
     if (!this.state.tv.powerOn) this.state.tv.currentApp = 'none';
     this.saveState();
   }
@@ -566,10 +612,16 @@ export class SaraEngine {
     this.saveState();
   }
 
+  async syncNode(nodeKey: 'tv'): Promise<SaraState['tv']>;
   async syncNode(nodeKey: 'buzzer'): Promise<SaraState['buzzer']>;
   async syncNode(nodeKey: 'tomada'): Promise<SaraState['tomada']>;
   async syncNode(nodeKey: 'bocal'): Promise<SaraState['bocal']>;
-  async syncNode(nodeKey: 'buzzer' | 'tomada' | 'bocal') {
+  async syncNode(nodeKey: 'tv' | 'buzzer' | 'tomada' | 'bocal') {
+    if (nodeKey === 'tv') {
+      const data = (await this.transport.sendNodeCommand('tv', 'status')) as Partial<TvStatus>;
+      this.noteTvStatus(data);
+      return this.state.tv;
+    }
     if (nodeKey === 'buzzer') {
       const data = (await this.transport.sendNodeCommand('tv', 'buzzer:status')) as Partial<BuzzerStatus>;
       this.noteBuzzerStatus(data);
@@ -585,8 +637,36 @@ export class SaraEngine {
     return this.state.bocal;
   }
 
+  private async sendSmartTvPower(wantOn: boolean): Promise<{ alreadyInState: boolean }> {
+    const cmd = wantOn ? 'tv:on' : 'tv:off';
+    const raw = (await this.transport.sendNodeCommand('tv', cmd)) as
+      | (Partial<TvStatus> & { ok?: boolean; protocol?: string; message?: string })
+      | null
+      | undefined;
+
+    if (raw && raw.ok === false && /n[aã]o mapeado/i.test(String(raw.message || ''))) {
+      const legacy = (await this.transport.sendNodeCommand('tv', 'tv:power')) as
+        | (Partial<TvStatus> & { ok?: boolean })
+        | null
+        | undefined;
+      if (legacy && typeof legacy.powerOn === 'boolean') {
+        this.noteTvStatus(legacy);
+      } else {
+        this.setTvPowerManual(wantOn, true);
+      }
+      return { alreadyInState: false };
+    }
+
+    if (raw && typeof raw.powerOn === 'boolean') {
+      this.noteTvStatus(raw);
+    } else {
+      this.setTvPowerManual(wantOn, true);
+    }
+    return { alreadyInState: raw?.protocol === 'STATE' };
+  }
+
   private async ensureTvReady(ctx: RunContext, onProgress?: ((msg: string) => void) | null): Promise<boolean> {
-    if (this.state.tv.powerOn) {
+    if (this.state.tv.powerKnown && this.state.tv.powerOn) {
       if (ctx.tvNeedsBootWait) {
         if (onProgress) onProgress('Aguardando a TV inicializar...');
         await this.delay(this.state.tv.bootDelayMs);
@@ -595,20 +675,23 @@ export class SaraEngine {
       return false;
     }
     if (onProgress) {
-      onProgress('A TV estava desligada. Ligando a TV pela Central primeiro...');
+      onProgress('Verificando/ligando a TV pela Central primeiro...');
     }
-    await this.transport.sendNodeCommand('tv', 'tv:power');
-    this.state.tv.powerOn = true;
-    this.saveState();
+    const { alreadyInState } = await this.sendSmartTvPower(true);
+    if (alreadyInState) {
+      return false;
+    }
     ctx.tvBootedThisRun = true;
     await this.delay(this.state.tv.bootDelayMs);
     return true;
   }
 
   buildStatusSummary(): string {
-    const tvTxt = this.state.tv.powerOn
-      ? `TV ligada${this.state.tv.currentApp !== 'none' ? ` no ${this.state.tv.currentApp}` : ''}`
-      : 'TV desligada';
+    const tvTxt = !this.state.tv.powerKnown
+      ? 'TV com estado não informado'
+      : this.state.tv.powerOn
+        ? `TV ligada${this.state.tv.currentApp !== 'none' ? ` no ${this.state.tv.currentApp}` : ''}`
+        : 'TV desligada';
     const buzzerTxt = this.state.buzzer.playing
       ? `buzzer tocando ${this.state.buzzer.title || this.state.buzzer.id}`
       : 'buzzer parado';
@@ -659,6 +742,7 @@ export class SaraEngine {
         return 'Até logo! Continuo por aqui quando precisar.';
 
       case 'sara_status': {
+        await this.syncNode('tv').catch(() => {});
         await this.syncNode('buzzer').catch(() => {});
         await this.syncNode('tomada').catch(() => {});
         await this.syncNode('bocal').catch(() => {});
@@ -682,21 +766,35 @@ export class SaraEngine {
         return `Executei a cena ${intent.label} pela Central.`;
       }
 
+      case 'tv_sync': {
+        const cmd = intent.powerOn ? 'tv:sync:on' : 'tv:sync:off';
+        await this.transport.sendNodeCommand('tv', cmd).catch(() => {});
+        this.setTvPowerManual(intent.powerOn, true);
+        return intent.powerOn
+          ? 'Anotei que a TV está ligada, sem enviar infravermelho.'
+          : 'Anotei que a TV está desligada, sem enviar infravermelho.';
+      }
+
       case 'tv_on': {
-        if (this.state.tv.powerOn) return 'A TV já está ligada.';
-        await this.transport.sendNodeCommand('tv', 'tv:power');
-        this.state.tv.powerOn = true;
-        this.saveState();
+        if (this.state.tv.powerKnown && this.state.tv.powerOn) {
+          return 'A TV já está ligada.';
+        }
+        const { alreadyInState } = await this.sendSmartTvPower(true);
+        if (alreadyInState) {
+          return 'A TV já está ligada.';
+        }
         ctx.tvNeedsBootWait = true;
         return 'Liguei a TV.';
       }
 
       case 'tv_off': {
-        if (!this.state.tv.powerOn) return 'A TV já está desligada.';
-        await this.transport.sendNodeCommand('tv', 'tv:power');
-        this.state.tv.powerOn = false;
-        this.state.tv.currentApp = 'none';
-        this.saveState();
+        if (this.state.tv.powerKnown && !this.state.tv.powerOn) {
+          return 'A TV já está desligada.';
+        }
+        const { alreadyInState } = await this.sendSmartTvPower(false);
+        if (alreadyInState) {
+          return 'A TV já está desligada.';
+        }
         return 'Desliguei a TV.';
       }
 
@@ -803,11 +901,13 @@ export class SaraEngine {
         if (isPrinterCycleActive(st.state)) {
           return `A impressora já tem um ciclo ativo em ${st.stateLabel || st.state}. Não sobrescrevi o timer.`;
         }
-        const preset = PRESET_MAP[intent.presetId] || PRESET_MAP.pla;
-        const [p, m, pc, c] = preset.values;
-        const res = (await this.transport.sendNodeCommand('tomada', `start:${p},${m},${pc},${c}`)) as Partial<TomadaStatus>;
+        const cycle = computeSafePrinterCycle(intent.printSec);
+        const res = (await this.transport.sendNodeCommand(
+          'tomada',
+          `start:${cycle.printSec},${cycle.marginSec},${cycle.postCalibSec},${cycle.cooldownSec}`
+        )) as Partial<TomadaStatus>;
         this.noteTomadaStatus(res);
-        return `Iniciei o ciclo ${preset.label.split(' - ')[0]} na impressora 3D.`;
+        return `Iniciei o ciclo da impressora 3D com margem segura automática (${cycle.summary}).`;
       }
 
       case 'tomada_next': {
@@ -878,14 +978,15 @@ export class SaraEngine {
         if (acao.dispositivo === 'tv') {
           if (acao.acao === 'tecla') {
             if (acao.tecla === 'power') {
-              await this.transport.sendNodeCommand('tv', 'tv:power');
-              this.state.tv.powerOn = !this.state.tv.powerOn;
-              if (!this.state.tv.powerOn) {
-                this.state.tv.currentApp = 'none';
+              const res = (await this.transport.sendNodeCommand('tv', 'tv:power')) as Partial<TvStatus> | null | undefined;
+              if (res && typeof res.powerOn === 'boolean') {
+                this.noteTvStatus(res);
+                if (res.powerOn) ctx.tvNeedsBootWait = true;
               } else {
-                ctx.tvNeedsBootWait = true;
+                const nextPower = this.state.tv.powerKnown ? !this.state.tv.powerOn : true;
+                this.setTvPowerManual(nextPower, true);
+                if (nextPower) ctx.tvNeedsBootWait = true;
               }
-              this.saveState();
             } else if (acao.tecla === 'volume_mais' || acao.tecla === 'volume_menos') {
               await this.ensureTvReady(ctx, onProgress);
               const cmd = acao.tecla === 'volume_mais' ? 'tv:vol_up' : 'tv:vol_down';
@@ -907,10 +1008,7 @@ export class SaraEngine {
             }
           } else if (acao.acao === 'desligar_se_ligada') {
             if (this.state.tv.powerOn) {
-              await this.transport.sendNodeCommand('tv', 'tv:power');
-              this.state.tv.powerOn = false;
-              this.state.tv.currentApp = 'none';
-              this.saveState();
+              await this.sendSmartTvPower(false);
             }
           } else if (acao.acao === 'pesquisar_youtube') {
             await this.executeIntent(

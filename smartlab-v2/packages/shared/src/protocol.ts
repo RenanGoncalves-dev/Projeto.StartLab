@@ -1,4 +1,10 @@
-import type { BambuPreset, BuzzerSongMeta, NodeKey, SceneDefinition } from './schemas.js';
+import type {
+  BuzzerSongMeta,
+  NodeKey,
+  PrinterDurationPreset,
+  SafePrinterCycle,
+  SceneDefinition,
+} from './schemas.js';
 
 export const SMARTLAB_BLE = {
   serviceUuid: '4fafc201-1fb5-459e-8fcc-c5c9c331914b',
@@ -34,30 +40,78 @@ export const NODE_ROLES: Record<NodeKey, { key: NodeKey; label: string; espNowRo
   },
 };
 
-export const BAMBULAB_PRESETS: BambuPreset[] = [
+function formatCompactSec(totalSec: number): string {
+  const sec = Math.max(0, Math.round(totalSec));
+  if (sec < 60) return `${sec}s`;
+  const mins = Math.round(sec / 60);
+  if (mins < 60) return `${mins}m`;
+  const h = Math.floor(mins / 60);
+  const remM = mins % 60;
+  return remM > 0 ? `${h}h${remM}m` : `${h}h`;
+}
+
+/**
+ * Calcula automaticamente margem de seguranca, finalizacao e resfriamento a partir do tempo de impressao.
+ */
+export function computeSafePrinterCycle(printSec: number): SafePrinterCycle {
+  const safePrint = Math.max(10, Math.round(Number(printSec) || 10));
+  if (safePrint <= 60) {
+    const marginSec = 5;
+    const postCalibSec = 5;
+    const cooldownSec = 10;
+    return {
+      printSec: safePrint,
+      marginSec,
+      postCalibSec,
+      cooldownSec,
+      totalSec: safePrint + marginSec + postCalibSec + cooldownSec,
+      summary: 'margem 5s + finalizacao 5s + resfriamento 10s',
+    };
+  }
+
+  const marginSec = Math.min(900, Math.max(180, Math.round(safePrint * 0.1)));
+  const postCalibSec = 120;
+  const cooldownSec = safePrint <= 3600 ? 300 : safePrint <= 10800 ? 480 : 720;
+  return {
+    printSec: safePrint,
+    marginSec,
+    postCalibSec,
+    cooldownSec,
+    totalSec: safePrint + marginSec + postCalibSec + cooldownSec,
+    summary: `margem ${formatCompactSec(marginSec)} + finalizacao ${formatCompactSec(postCalibSec)} + resfriamento ${formatCompactSec(cooldownSec)}`,
+  };
+}
+
+export const PRINTER_DURATION_PRESETS: PrinterDurationPreset[] = [
   {
     id: 'bench',
-    label: 'Teste bancada (10s / 5s / 5s / 10s)',
-    values: [10, 5, 5, 10],
-    hint: 'Teste rápido em bancada para validar a sequência completa do relé em segundos.',
+    label: 'Teste rápido (10s)',
+    printSec: 10,
+    hint: 'Teste rápido em bancada: 10s de impressão + 20s de sequência segura automática.',
   },
   {
-    id: 'pla',
-    label: 'PLA - Bambu Lab (1h / 5m / 2m / 5m)',
-    values: [3600, 300, 120, 300],
-    hint: 'Referência Bambu Lab para PLA (bico ~220 °C, mesa ~60 °C): 2 min para corte/recuo e estacionamento + 5 min de resfriamento até o hotend baixar de 50 °C.',
+    id: '30m',
+    label: '30 minutos',
+    printSec: 1800,
+    hint: 'Impressão curta: adiciona 3 min de margem, 2 min de finalização e 5 min de resfriamento.',
   },
   {
-    id: 'petg',
-    label: 'PETG - Bambu Lab (1h30 / 5m / 2m / 8m)',
-    values: [5400, 300, 120, 480],
-    hint: 'Referência Bambu Lab para PETG (bico ~250 °C, mesa ~75 °C): 2 min de finalização + 8 min de resfriamento para dissipar calor da mesa e do hotend.',
+    id: '1h',
+    label: '1 hora',
+    printSec: 3600,
+    hint: 'Impressão média: adiciona 6 min de margem (10%), 2 min de finalização e 5 min de resfriamento.',
   },
   {
-    id: 'abs',
-    label: 'ABS/ASA - Bambu Lab (2h / 10m / 3m / 15m)',
-    values: [7200, 600, 180, 900],
-    hint: 'Referência Bambu Lab para ABS/ASA (bico ~270 °C, mesa ~100 °C): 3 min de finalização + 15 min de resfriamento gradual para preservar a ventoinha e reduzir choque térmico.',
+    id: '2h',
+    label: '2 horas',
+    printSec: 7200,
+    hint: 'Impressão longa: adiciona 12 min de margem (10%), 2 min de finalização e 8 min de resfriamento.',
+  },
+  {
+    id: '4h',
+    label: '4 horas',
+    printSec: 14400,
+    hint: 'Impressão estendida: adiciona 15 min de margem (teto), 2 min de finalização e 12 min de resfriamento.',
   },
 ];
 
@@ -88,10 +142,10 @@ export const DEFAULT_SCENES: SceneDefinition[] = [
   {
     id: 'bancada',
     name: 'Modo Bancada 3D',
-    description: 'Acende a luz do bocal e inicia o ciclo PLA na tomada 3D.',
+    description: 'Acende a luz do bocal e inicia um ciclo de 1h com margem segura automática na tomada 3D.',
     steps: [
       { nodeKey: 'bocal', command: 'on' },
-      { nodeKey: 'tomada', command: 'start:3600,300,120,300' },
+      { nodeKey: 'tomada', command: 'start:3600,360,120,300' },
     ],
   },
   {

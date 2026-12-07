@@ -16,29 +16,32 @@ export function HistoryScenesTab() {
   return (
     <section className="card">
       <div className="header-top">
-        <h2 className="section-title">Histórico de comandos</h2>
-        <span className="badge">{mode === 'api' ? 'SQLite + WebSocket' : 'Sessão local'}</span>
+        <div>
+          <div className="eyebrow">Auditoria</div>
+          <h2 className="section-title">Atividade Recente</h2>
+        </div>
+        <span className="badge">{mode === 'api' ? 'Servidor' : 'Local'}</span>
       </div>
 
       {mode === 'api' && historyQuery.isError && (
-        <div className="status-line error">Não foi possível consultar a API Fastify em {client.apiUrl}.</div>
+        <div className="status-line error">API indisponível em {client.apiUrl}</div>
       )}
 
       <div className="sara-log-list">
         {entries.length === 0 ? (
-          <div className="status-line">Nenhum comando enviado ainda.</div>
+          <div className="hint-box">Os comandos enviados nesta sessão aparecerão aqui.</div>
         ) : (
           entries.map((entry) => (
-            <div key={entry.id} className="sara-log-item">
-              <div className="header-top">
+            <div key={entry.id} className="slot-row">
+              <div className="slot-meta">
                 <strong>
-                  {entry.nodeKey} · {entry.command}
+                  {entry.nodeKey.toUpperCase()} · {entry.command}
                 </strong>
-                <span className={`badge ${entry.ok ? 'ok' : 'off'}`}>{entry.ok ? 'OK' : 'Falha'}</span>
+                <small>
+                  {entry.source} · {new Date(entry.createdAt).toLocaleTimeString('pt-BR')}
+                </small>
               </div>
-              <small>
-                origem: {entry.source} | {new Date(entry.createdAt).toLocaleTimeString('pt-BR')}
-              </small>
+              <span className={`badge ${entry.ok ? 'ok' : 'off'}`}>{entry.ok ? 'OK' : 'Erro'}</span>
             </div>
           ))
         )}

@@ -32,7 +32,7 @@ PrinterState currentState = STATE_OFF;
 
 uint32_t cfgPrintSec = 60;
 uint32_t cfgMarginSec = 10;
-uint32_t cfgPostCalibSec = 120; // Corte/recuo de filamento, limpeza e estacionamento (Bambu Lab)
+uint32_t cfgPostCalibSec = 120; // Corte/recuo de filamento, limpeza e estacionamento
 uint32_t cfgCooldownSec = 15;   // Mantem a ventoinha ligada ate o hotend esfriar
 
 uint32_t stageStartMs = 0;
@@ -409,25 +409,25 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
       align-items: center;
       justify-content: center;
       padding: 18px;
-      background: #0f172a;
-      color: #f8fafc;
+      background: #0f1115;
+      color: #edf0f4;
     }
     .card {
       width: 100%;
       max-width: 470px;
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 20px;
-      padding: 24px 20px;
+      background: #171a21;
+      border: 1px solid #2b313d;
+      border-radius: 18px;
+      padding: 22px 18px;
       text-align: center;
-      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
     }
-    h1 { margin: 0 0 4px; font-size: 1.35rem; }
-    .subtitle { margin: 0 0 18px; font-size: 0.83rem; color: #94a3b8; }
+    h1 { margin: 0 0 4px; font-size: 1.32rem; }
+    .subtitle { margin: 0 0 18px; font-size: 0.83rem; color: #94a0b2; }
 
     button:focus-visible,
     input:focus-visible {
-      outline: 2px solid #38bdf8;
+      outline: 2px solid #5b84b1;
       outline-offset: 2px;
     }
 
@@ -739,20 +739,21 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
 
     <section class="section-box" aria-label="Tempos do ciclo de impressão">
       <div class="section-header">
-        <span class="section-title">Perfis e tempos do ciclo</span>
+        <span class="section-title">Tempo da impressão e margem segura</span>
       </div>
 
       <div class="presets">
-        <button type="button" class="chip active" aria-pressed="true" data-preset="10,5,5,10" data-hint="Teste rápido em bancada para validar a sequência completa do relé em segundos.">Teste bancada (10s / 5s / 5s / 10s)</button>
-        <button type="button" class="chip" aria-pressed="false" data-preset="3600,300,120,300" data-hint="Referência Bambu Lab para PLA (bico ~220 °C, mesa ~60 °C): 2 min para corte/recuo e estacionamento + 5 min de resfriamento até o hotend baixar de 50 °C.">PLA - Bambu Lab (1h / 5m / 2m / 5m)</button>
-        <button type="button" class="chip" aria-pressed="false" data-preset="5400,300,120,480" data-hint="Referência Bambu Lab para PETG (bico ~250 °C, mesa ~75 °C): 2 min de finalização + 8 min de resfriamento para dissipar calor da mesa e do hotend.">PETG - Bambu Lab (1h30 / 5m / 2m / 8m)</button>
-        <button type="button" class="chip" aria-pressed="false" data-preset="7200,600,180,900" data-hint="Referência Bambu Lab para ABS/ASA (bico ~270 °C, mesa ~100 °C): 3 min de finalização + 15 min de resfriamento gradual para preservar a ventoinha e reduzir choque térmico.">ABS/ASA - Bambu Lab (2h / 10m / 3m / 15m)</button>
+        <button type="button" class="chip active" aria-pressed="true" data-duration="10">Teste bancada (10s)</button>
+        <button type="button" class="chip" aria-pressed="false" data-duration="1800">30 minutos</button>
+        <button type="button" class="chip" aria-pressed="false" data-duration="3600">1 hora</button>
+        <button type="button" class="chip" aria-pressed="false" data-duration="7200">2 horas</button>
+        <button type="button" class="chip" aria-pressed="false" data-duration="14400">4 horas</button>
       </div>
 
       <div class="hint-box">
-        <div class="hint-title">Sugestão Bambu Lab</div>
-        <p id="coolingHintText">Teste rápido em bancada para validar a sequência completa do relé em segundos.</p>
-        <small>A tomada atua por tempo, sem ler o sensor de temperatura da impressora. Manter o resfriamento evita cortar a ventoinha com o hotend acima de 50 °C.</small>
+        <div class="hint-title">Cálculo automático de segurança</div>
+        <p id="coolingHintText">Margem de 10% + finalização + resfriamento calculados automaticamente para desligamento seguro.</p>
+        <small>A tomada atua por tempo, mantendo a ventoinha alimentada após o fim da impressão para evitar desligamento com o bico quente.</small>
       </div>
 
       <div class="var-row">
@@ -768,7 +769,7 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
 
       <div class="var-row">
         <div class="var-label">
-          Margem de segurança
+          Margem de segurança (auto)
           <small>Tolerância extra antes do fim</small>
         </div>
         <div class="time-inputs">
@@ -779,8 +780,8 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
 
       <div class="var-row">
         <div class="var-label">
-          Pós-calibração / finalização
-          <small>Corte/recuo de filamento, limpeza do bico e estacionamento</small>
+          Pós-calibração / finalização (auto)
+          <small>Recuo de filamento e estacionamento</small>
         </div>
         <div class="time-inputs">
           <input id="pcMin" type="number" min="0" value="0" aria-label="Minutos de pós-calibração"><span>min</span>
@@ -790,7 +791,7 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
 
       <div class="var-row">
         <div class="var-label">
-          Resfriamento (Cooldown)
+          Resfriamento (Cooldown auto)
           <small>Tempo para esfriar o bico após concluir</small>
         </div>
         <div class="time-inputs">
@@ -841,20 +842,35 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
       document.getElementById(secId).value = totalSec % 60;
     }
 
-    function applyPreset(printSec, marginSec, postCalibSec, cooldownSec, hint, chipEl) {
-      setInputs('pMin', 'pSec', printSec);
-      setInputs('mMin', 'mSec', marginSec);
-      setInputs('pcMin', 'pcSec', postCalibSec);
-      setInputs('cMin', 'cSec', cooldownSec);
+    function computeSafeMargin(printSec) {
+      const safe = Math.max(10, Math.round(Number(printSec) || 10));
+      if (safe <= 60) {
+        return { printSec: safe, marginSec: 5, postCalibSec: 5, cooldownSec: 10 };
+      }
+      const marginSec = Math.min(900, Math.max(180, Math.round(safe * 0.1)));
+      const postCalibSec = 120;
+      const cooldownSec = safe <= 3600 ? 300 : safe <= 10800 ? 480 : 720;
+      return { printSec: safe, marginSec, postCalibSec, cooldownSec };
+    }
+
+    function applyDuration(printSec, chipEl) {
+      const cycle = computeSafeMargin(printSec);
+      setInputs('pMin', 'pSec', cycle.printSec);
+      setInputs('mMin', 'mSec', cycle.marginSec);
+      setInputs('pcMin', 'pcSec', cycle.postCalibSec);
+      setInputs('cMin', 'cSec', cycle.cooldownSec);
 
       document.querySelectorAll('.chip').forEach(c => {
         const active = c === chipEl;
         c.classList.toggle('active', active);
         c.setAttribute('aria-pressed', active ? 'true' : 'false');
       });
-      if (hint) {
-        document.getElementById('coolingHintText').textContent = hint;
-      }
+      const total = cycle.printSec + cycle.marginSec + cycle.postCalibSec + cycle.cooldownSec;
+      document.getElementById('coolingHintText').textContent =
+        'Margem: ' + formatHMS(cycle.marginSec) +
+        ' | Finalização: ' + formatHMS(cycle.postCalibSec) +
+        ' | Resfriamento: ' + formatHMS(cycle.cooldownSec) +
+        ' | Total até desligar: ' + formatHMS(total);
     }
 
     function showConnectionError() {
@@ -991,14 +1007,20 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
         sendAction(actionEl.dataset.action);
         return;
       }
-      const presetEl = e.target.closest('[data-preset]');
-      if (presetEl) {
-        const parts = presetEl.dataset.preset.split(',').map(Number);
-        applyPreset(parts[0], parts[1], parts[2], parts[3], presetEl.dataset.hint, presetEl);
+      const durEl = e.target.closest('[data-duration]');
+      if (durEl) {
+        applyDuration(Number(durEl.dataset.duration), durEl);
       }
     });
 
+    ['pMin', 'pSec'].forEach((id) => {
+      document.getElementById(id).addEventListener('input', () => {
+        applyDuration(readSeconds('pMin', 'pSec'), null);
+      });
+    });
+
     document.getElementById('startCycleBtn').addEventListener('click', startPrintCycle);
+    applyDuration(10, document.querySelector('[data-duration="10"]'));
 
     fetchStatus();
     setInterval(fetchStatus, 2000);

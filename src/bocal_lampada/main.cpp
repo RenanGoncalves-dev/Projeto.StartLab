@@ -60,7 +60,9 @@ void setLamp(bool on) {
     timerDurationSec = 0;
   }
 
-  Serial.printf("[BOCAL] Lampada: %s\n", lampState ? "ACESA" : "APAGADA");
+  if (Serial) {
+    Serial.printf("[BOCAL] Lampada: %s\n", lampState ? "ACESA" : "APAGADA");
+  }
 }
 
 uint32_t getRemainingTimerSec() {
@@ -68,6 +70,14 @@ uint32_t getRemainingTimerSec() {
   uint32_t elapsedSec = (millis() - timerStartMs) / 1000;
   if (elapsedSec >= timerDurationSec) return 0;
   return timerDurationSec - elapsedSec;
+}
+
+uint32_t getRemainingTimerMs() {
+  if (!timerActive || !lampState) return 0;
+  uint32_t elapsedMs = millis() - timerStartMs;
+  uint32_t totalMs = timerDurationSec * 1000UL;
+  if (elapsedMs >= totalMs) return 0;
+  return totalMs - elapsedMs;
 }
 
 void startAutoOffTimer(uint32_t seconds) {
@@ -80,12 +90,16 @@ void startAutoOffTimer(uint32_t seconds) {
   timerActive = true;
   timerStartMs = millis();
   timerDurationSec = seconds;
-  Serial.printf("[BOCAL] Timer ativado: desligar em %u segundos.\n", seconds);
+  if (Serial) {
+    Serial.printf("[BOCAL] Timer ativado: desligar em %u segundos.\n", seconds);
+  }
 }
 
 void updateTimer() {
-  if (timerActive && lampState && getRemainingTimerSec() == 0) {
-    Serial.println("[BOCAL] Timer finalizado! Apagando a lampada.");
+  if (timerActive && lampState && getRemainingTimerMs() == 0) {
+    if (Serial) {
+      Serial.println("[BOCAL] Timer finalizado! Apagando a lampada.");
+    }
     setLamp(false);
   }
 }
@@ -117,13 +131,14 @@ void formatStatusJson(char* json, size_t len) {
   formatCurrentIp(ipStr, sizeof(ipStr));
 
   snprintf(json, len,
-           "{\"on\":%s,\"timerActive\":%s,\"remainingSec\":%lu,"
-           "\"mac\":\"%s\",\"macBytes\":\"%s\",\"ip\":\"%s\",\"hostname\":\"%s\"}",
+           "{\"ok\":true,\"on\":%s,\"timerActive\":%s,\"remainingSec\":%lu,\"remainingMs\":%lu,\"timerTotalSec\":%lu,"
+           "\"mac\":\"%s\",\"ip\":\"%s\",\"hostname\":\"%s\"}",
            lampState ? "true" : "false",
            timerActive ? "true" : "false",
            static_cast<unsigned long>(getRemainingTimerSec()),
+           static_cast<unsigned long>(getRemainingTimerMs()),
+           static_cast<unsigned long>(timerDurationSec),
            deviceMacStr,
-           macBytesStr,
            ipStr,
            MDNS_HOSTNAME);
 }
@@ -201,6 +216,18 @@ void executeBocalUnifiedCommand(const char* cmd, String& replyOut) {
 }
 
 void onBocalEspNowCmd(const char* cmd, char* replyOut, size_t replySize) {
+  if (cmd && (strcmp(cmd, "status") == 0 || strcmp(cmd, "on") == 0 ||
+              strcmp(cmd, "off") == 0 || strcmp(cmd, "toggle") == 0 ||
+              strncmp(cmd, "timer:", 6) == 0)) {
+    String unused;
+    executeBocalUnifiedCommand(cmd, unused);
+    snprintf(replyOut, replySize,
+             "{\"ok\":true,\"on\":%s,\"timerActive\":%s,\"remainingSec\":%lu}",
+             lampState ? "true" : "false",
+             timerActive ? "true" : "false",
+             static_cast<unsigned long>(getRemainingTimerSec()));
+    return;
+  }
   String reply;
   executeBocalUnifiedCommand(cmd, reply);
   snprintf(replyOut, replySize, "%s", reply.c_str());
@@ -226,35 +253,36 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
       align-items: center;
       justify-content: center;
       padding: 20px;
-      background: #0f172a;
-      color: #f8fafc;
+      background: #0f1115;
+      color: #edf0f4;
     }
     .card {
       width: 100%;
-      max-width: 390px;
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 22px;
-      padding: 28px 24px;
+      max-width: 410px;
+      background: #171a21;
+      border: 1px solid #2b313d;
+      border-radius: 18px;
+      padding: 24px 20px;
       text-align: center;
-      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
     }
-    h1 { margin: 0 0 6px; font-size: 1.4rem; }
-    .subtitle { margin: 0 0 22px; font-size: 0.85rem; color: #94a3b8; }
+    h1 { margin: 0 0 6px; font-size: 1.35rem; }
+    .subtitle { margin: 0 0 20px; font-size: 0.84rem; color: #94a0b2; }
 
-    button:focus-visible {
-      outline: 2px solid #facc15;
+    button:focus-visible,
+    input:focus-visible {
+      outline: 2px solid #5b84b1;
       outline-offset: 2px;
     }
 
     .bulb-btn {
-      width: 146px;
-      height: 146px;
+      width: 136px;
+      height: 136px;
       border-radius: 50%;
-      border: 4px solid #475569;
-      background: #0f172a;
-      color: #94a3b8;
-      font-size: 1rem;
+      border: 3px solid #3c4454;
+      background: #0f1115;
+      color: #94a0b2;
+      font-size: 0.95rem;
       font-weight: 700;
       cursor: pointer;
       display: inline-flex;
@@ -262,12 +290,11 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
       align-items: center;
       justify-content: center;
       gap: 8px;
-      transition: border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.1s ease;
-      box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.5);
+      transition: border-color 0.2s ease, color 0.2s ease, transform 0.1s ease;
     }
     .bulb-btn svg {
-      width: 48px;
-      height: 48px;
+      width: 44px;
+      height: 44px;
       stroke: currentColor;
       fill: none;
       stroke-width: 2;
@@ -275,56 +302,55 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
       stroke-linejoin: round;
     }
     .bulb-btn.on {
-      border-color: #facc15;
-      color: #fde047;
-      box-shadow: 0 0 36px rgba(250, 204, 21, 0.45), inset 0 0 18px rgba(250, 204, 21, 0.2);
+      border-color: #d69e2e;
+      color: #f6e05e;
+      background: #1d1b14;
     }
     .bulb-btn.off {
-      border-color: #475569;
-      color: #94a3b8;
+      border-color: #3c4454;
+      color: #94a0b2;
     }
-    .bulb-btn:active { transform: scale(0.95); }
+    .bulb-btn:active { transform: scale(0.96); }
 
     .status-badge {
-      margin: 20px 0 18px;
+      margin: 18px 0 16px;
       display: inline-block;
-      padding: 6px 16px;
+      padding: 6px 14px;
       border-radius: 999px;
-      font-size: 0.9rem;
+      font-size: 0.86rem;
       font-weight: 600;
-      background: #334155;
+      background: #1f242e;
+      border: 1px solid #2b313d;
       color: #cbd5e1;
     }
-    .status-badge.on { background: rgba(250, 204, 21, 0.16); color: #fde047; }
-    .status-badge.off { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; }
-    .status-badge.error { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+    .status-badge.on { background: #2d2614; border-color: #b7791f; color: #f6e05e; }
+    .status-badge.off { background: #1f242e; color: #cbd5e1; }
+    .status-badge.error { background: #3b1c1c; border-color: #b84444; color: #fecaca; }
 
     .actions {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 12px;
-      margin-bottom: 16px;
+      gap: 10px;
+      margin-bottom: 14px;
     }
     .btn {
-      border: none;
-      border-radius: 12px;
-      padding: 13px;
-      font-size: 0.95rem;
+      border: 1px solid #2b313d;
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 0.92rem;
       font-weight: 600;
       cursor: pointer;
-      color: #fff;
-      transition: background 0.15s, transform 0.1s;
+      color: #edf0f4;
+      background: #1f242e;
     }
     .btn:active { transform: scale(0.97); }
-    .btn-on { background: #eab308; color: #0f172a; }
-    .btn-on:hover { background: #facc15; }
-    .btn-off { background: #475569; }
-    .btn-off:hover { background: #64748b; }
+    .btn-on { background: #276749; border-color: #2f855a; color: #fff; }
+    .btn-off { background: #9b2c2c; border-color: #b84444; color: #fff; }
 
     .timer-box {
-      background: #0f172a;
-      border: 1px solid #334155;
-      border-radius: 14px;
+      background: #0f1115;
+      border: 1px solid #2b313d;
+      border-radius: 12px;
       padding: 12px;
       text-align: left;
     }
@@ -339,41 +365,69 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
     }
     .timer-countdown {
       font-family: ui-monospace, monospace;
-      color: #fde047;
+      color: #ecc94b;
       font-size: 0.9rem;
+    }
+    .timer-custom {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .timer-custom input {
+      width: 68px;
+      padding: 7px 8px;
+      border-radius: 8px;
+      border: 1px solid #2b313d;
+      background: #171a21;
+      color: #edf0f4;
+      text-align: center;
+      font-size: 0.85rem;
+    }
+    .timer-custom span { font-size: 0.78rem; color: #94a0b2; }
+    .timer-custom button {
+      margin-left: auto;
+      background: #3d638c;
+      border: 1px solid #5b84b1;
+      color: #fff;
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
     }
     .timer-chips {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(3, 1fr);
       gap: 6px;
     }
     .chip {
-      background: #1e293b;
-      border: 1px solid #334155;
-      color: #e2e8f0;
+      background: #171a21;
+      border: 1px solid #2b313d;
+      color: #edf0f4;
       border-radius: 8px;
       padding: 8px 4px;
       font-size: 0.78rem;
       font-weight: 600;
       cursor: pointer;
     }
-    .chip:hover { border-color: #facc15; color: #fde047; }
-    .chip.cancel { color: #fca5a5; border-color: #7f1d1d; }
+    .chip:hover { border-color: #5b84b1; }
+    .chip.cancel { color: #fecaca; border-color: #742a2a; }
 
     .device-info {
-      margin-top: 18px;
+      margin-top: 16px;
       padding-top: 12px;
-      border-top: 1px solid #334155;
+      border-top: 1px solid #2b313d;
       font-size: 0.76rem;
-      color: #94a3b8;
+      color: #94a0b2;
       display: flex;
       flex-direction: column;
       gap: 4px;
     }
     .device-info code {
       font-family: ui-monospace, monospace;
-      color: #e2e8f0;
-      background: #0f172a;
+      color: #edf0f4;
+      background: #0f1115;
       padding: 2px 6px;
       border-radius: 6px;
     }
@@ -382,9 +436,9 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
 <body>
   <main class="card">
     <h1>Bocal Inteligente</h1>
-    <p class="subtitle">Controle de Lâmpada Wi-Fi - ESP32-C3</p>
+    <p class="subtitle">Controle de Lampada Comum - ESP32-C3 (GPIO 0)</p>
 
-    <button id="bulbBtn" type="button" class="bulb-btn off" data-action="/toggle" aria-pressed="false" aria-label="Alternar lâmpada">
+    <button id="bulbBtn" type="button" class="bulb-btn off" data-action="/toggle" aria-pressed="false" aria-label="Alternar lampada">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="M9 18h6"/>
         <path d="M10 22h4"/>
@@ -404,13 +458,20 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
 
     <section class="timer-box" aria-label="Timer para apagar">
       <div class="timer-header">
-        <span>Timer para apagar</span>
+        <span>Timer automatico</span>
         <span id="timerCountdown" class="timer-countdown">Desativado</span>
       </div>
+      <div class="timer-custom">
+        <input type="number" id="tMin" min="0" value="5" aria-label="Minutos do timer"><span>min</span>
+        <input type="number" id="tSec" min="0" max="59" value="0" aria-label="Segundos do timer"><span>seg</span>
+        <button type="button" id="applyTimerBtn">Ligar c/ timer</button>
+      </div>
       <div class="timer-chips">
-        <button type="button" class="chip" data-action="/timer?sec=10">10s</button>
+        <button type="button" class="chip" data-action="/timer?sec=60">1 min</button>
         <button type="button" class="chip" data-action="/timer?sec=300">5 min</button>
+        <button type="button" class="chip" data-action="/timer?sec=900">15 min</button>
         <button type="button" class="chip" data-action="/timer?sec=1800">30 min</button>
+        <button type="button" class="chip" data-action="/timer?sec=3600">1 hora</button>
         <button type="button" class="chip cancel" data-action="/timer?sec=0">Cancelar</button>
       </div>
     </section>
@@ -423,18 +484,32 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
 
   <script>
     let inFlight = false;
+    const timerSync = { active: false, remainingMs: 0, syncedAtMs: 0 };
 
     function formatTime(sec) {
       sec = Math.max(0, Number(sec) || 0);
-      const m = Math.floor(sec / 60);
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
       const s = sec % 60;
+      if (h > 0) return [h, m, s].map(v => String(v).padStart(2, '0')).join(':');
       return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    }
+
+    function renderTimerTick() {
+      const cd = document.getElementById('timerCountdown');
+      if (!timerSync.active) {
+        cd.textContent = 'Desativado';
+        return;
+      }
+      const remMs = Math.max(0, timerSync.remainingMs - (Date.now() - timerSync.syncedAtMs));
+      const remSec = Math.ceil(remMs / 1000);
+      cd.textContent = remSec > 0 ? 'Apaga em ' + formatTime(remSec) : 'Finalizando...';
     }
 
     function showConnectionError() {
       const badge = document.getElementById('statusBadge');
       badge.className = 'status-badge error';
-      badge.textContent = 'Sem conexão com o bocal';
+      badge.textContent = 'Sem conexao com o bocal';
     }
 
     function updateUI(data) {
@@ -442,19 +517,17 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
       const btn = document.getElementById('bulbBtn');
       const label = document.getElementById('btnLabel');
       const badge = document.getElementById('statusBadge');
-      const cd = document.getElementById('timerCountdown');
 
       btn.className = 'bulb-btn ' + (on ? 'on' : 'off');
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
       badge.className = 'status-badge ' + (on ? 'on' : 'off');
       label.textContent = on ? 'ACESA' : 'APAGADA';
-      badge.textContent = 'Lâmpada: ' + (on ? 'ACESA' : 'APAGADA');
+      badge.textContent = 'Lampada: ' + (on ? 'ACESA' : 'APAGADA');
 
-      if (data.timerActive && Number(data.remainingSec) > 0) {
-        cd.textContent = 'Apaga em ' + formatTime(data.remainingSec);
-      } else {
-        cd.textContent = 'Desativado';
-      }
+      timerSync.active = Boolean(data.timerActive && on && (data.remainingMs > 0 || data.remainingSec > 0));
+      timerSync.remainingMs = data.remainingMs > 0 ? Number(data.remainingMs) : (Number(data.remainingSec) || 0) * 1000;
+      timerSync.syncedAtMs = Date.now();
+      renderTimerTick();
 
       if (data.mac) document.getElementById('macValue').textContent = data.mac;
       if (data.ip) document.getElementById('ipValue').textContent = data.ip;
@@ -462,7 +535,7 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
 
     async function sendAction(path) {
       try {
-        const res = await fetch(path);
+        const res = await fetch(path, { cache: 'no-store' });
         if (!res.ok) throw new Error();
         updateUI(await res.json());
       } catch (e) {
@@ -474,7 +547,7 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
       if (inFlight) return;
       inFlight = true;
       try {
-        const res = await fetch('/status');
+        const res = await fetch('/status', { cache: 'no-store' });
         if (!res.ok) throw new Error();
         updateUI(await res.json());
       } catch (e) {
@@ -489,8 +562,16 @@ const char HTML_PAGE[] PROGMEM = R"rawliteral(
       if (target) sendAction(target.dataset.action);
     });
 
+    document.getElementById('applyTimerBtn').addEventListener('click', () => {
+      const m = Math.max(0, Number(document.getElementById('tMin').value) || 0);
+      const s = Math.max(0, Number(document.getElementById('tSec').value) || 0);
+      const total = Math.round(m * 60 + s);
+      sendAction('/timer?sec=' + total);
+    });
+
     fetchStatus();
-    setInterval(fetchStatus, 1000);
+    setInterval(fetchStatus, 2000);
+    setInterval(renderTimerTick, 500);
   </script>
 </body>
 </html>

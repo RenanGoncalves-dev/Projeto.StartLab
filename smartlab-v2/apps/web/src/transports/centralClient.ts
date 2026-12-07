@@ -12,7 +12,7 @@ import {
   type SceneDefinition,
   type TransportMode,
 } from '@smartlab/shared';
-import { BleCentralTransport } from './bleCentralTransport.js';
+import { BleCentralTransport, isCapacitorNative } from './bleCentralTransport.js';
 
 const STORAGE_MODE = 'smartlab_v2_mode';
 const STORAGE_CENTRAL_URL = 'smartlab_v2_central_url';
@@ -45,6 +45,13 @@ async function fetchJsonWithTimeout(
   }
 }
 
+function detectDefaultApiUrl(): string {
+  if (typeof window !== 'undefined' && /^https?:$/i.test(window.location.protocol) && window.location.hostname) {
+    return `http://${window.location.hostname}:3333`;
+  }
+  return CENTRAL_DEFAULTS.defaultApiUrl;
+}
+
 export class CentralClient implements SaraTransport {
   public readonly ble = new BleCentralTransport();
   public mode: TransportMode;
@@ -53,14 +60,16 @@ export class CentralClient implements SaraTransport {
 
   constructor() {
     const savedMode = localStorage.getItem(STORAGE_MODE);
-    this.mode = savedMode === 'wifi' || savedMode === 'api' ? savedMode : 'ble';
+    const defaultMode: TransportMode = isCapacitorNative() ? 'ble' : 'api';
+    this.mode =
+      savedMode === 'ble' || savedMode === 'wifi' || savedMode === 'api' ? savedMode : defaultMode;
     this.centralUrl = normalizeUrl(
       localStorage.getItem(STORAGE_CENTRAL_URL) || '',
       CENTRAL_DEFAULTS.defaultHost
     );
     this.apiUrl = normalizeUrl(
       localStorage.getItem(STORAGE_API_URL) || '',
-      CENTRAL_DEFAULTS.defaultApiUrl
+      detectDefaultApiUrl()
     );
   }
 

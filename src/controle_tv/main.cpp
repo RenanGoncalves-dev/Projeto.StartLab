@@ -57,8 +57,10 @@ static void formatReportJson(const IrSendReport& rep, char* json, size_t len) {
 
   snprintf(
       json, len,
-      "{\"ok\":%s,\"protocol\":\"%s\",\"hexCode\":\"%s\",\"bits\":%u,\"button\":\"%s\",\"message\":\"%s\"}",
+      "{\"ok\":%s,\"powerOn\":%s,\"powerKnown\":%s,\"protocol\":\"%s\",\"hexCode\":\"%s\",\"bits\":%u,\"button\":\"%s\",\"message\":\"%s\"}",
       rep.ok ? "true" : "false",
+      tvPowerOn ? "true" : "false",
+      tvPowerKnown ? "true" : "false",
       escProto,
       escHex,
       rep.bits,
@@ -67,7 +69,7 @@ static void formatReportJson(const IrSendReport& rep, char* json, size_t len) {
 }
 
 void sendReportJson(const IrSendReport& rep, int httpCode = 200) {
-  char json[384];
+  char json[420];
   formatReportJson(rep, json, sizeof(json));
   sendJsonNoStore(httpCode, json);
 }
@@ -93,7 +95,10 @@ static void formatTvStatusJson(char* json, size_t len) {
 
   snprintf(
       json, len,
-      "{\"ok\":true,\"profile\":%u,\"necSub\":%u,\"profileName\":\"%s\",\"lastSignal\":\"%s\",\"ip\":\"%s\",\"mac\":\"%s\",\"rc5Toggle\":%s,\"rc6Toggle\":%s}",
+      "{\"ok\":true,\"powerOn\":%s,\"powerKnown\":%s,\"powerState\":\"%s\",\"profile\":%u,\"necSub\":%u,\"profileName\":\"%s\",\"lastSignal\":\"%s\",\"ip\":\"%s\",\"mac\":\"%s\",\"rc5Toggle\":%s,\"rc6Toggle\":%s}",
+      tvPowerOn ? "true" : "false",
+      tvPowerKnown ? "true" : "false",
+      getTvPowerStateCode(),
       activeProfile, activeNecSub,
       escProfile,
       escSignal,
@@ -103,13 +108,80 @@ static void formatTvStatusJson(char* json, size_t len) {
       rc6Toggle ? "true" : "false");
 }
 
+static void formatTvStateSyncJson(char* json, size_t len, const char* msg) {
+  char escMsg[96];
+  jsonEscapeTo(msg ? msg : "", escMsg, sizeof(escMsg));
+  snprintf(
+      json, len,
+      "{\"ok\":true,\"powerOn\":%s,\"powerKnown\":%s,\"powerState\":\"%s\",\"synced\":true,\"message\":\"%s\"}",
+      tvPowerOn ? "true" : "false",
+      tvPowerKnown ? "true" : "false",
+      getTvPowerStateCode(),
+      escMsg);
+}
+
+static IrSendReport executeSmartTvPower(bool wantOn) {
+  const char* actionBtn = wantOn ? "on" : "off";
+  if (tvPowerKnown && tvPowerOn == wantOn) {
+    IrSendReport rep;
+    rep.ok = true;
+    copyStr(rep.protocol, sizeof(rep.protocol), "STATE");
+    copyStr(rep.hexCode, sizeof(rep.hexCode), wantOn ? "ON" : "OFF");
+    rep.bits = 0;
+    copyStr(rep.button, sizeof(rep.button), actionBtn);
+    copyStr(rep.message, sizeof(rep.message),
+            wantOn ? "TV ja marcada LIGADA (sem IR)" : "TV ja marcada DESLIGADA (sem IR)");
+    return rep;
+  }
+
+  IrSendReport rep = dispatchProfileCommand(activeProfile, activeNecSub, "power");
+  if (rep.ok) {
+    setTvPowerState(wantOn, true, false);
+    copyStr(rep.button, sizeof(rep.button), actionBtn);
+  }
+  return rep;
+}
+
 void handleRoot() {
   server.send_P(200, "text/html", INDEX_HTML);
 }
 
 void handleStatus() {
-  char json[460];
+  char json[540];
   formatTvStatusJson(json, sizeof(json));
+  sendJsonNoStore(200, json);
+}
+
+void handleTvState() {
+  if (handlePreflight()) return;
+  if (server.hasArg("power")) {
+    String p = server.arg("power");
+    p.toLowerCase();
+    p.trim();
+    const char* msg = nullptr;
+    if (p == "on" || p == "1" || p == "true" || p == "ligada") {
+      setTvPowerState(true, true, true);
+      msg = "TV marcada como LIGADA (sem IR)";
+    } else if (p == "off" || p == "0" || p == "false" || p == "desligada") {
+      setTvPowerState(false, true, true);
+      msg = "TV marcada como DESLIGADA (sem IR)";
+    } else if (p == "unknown" || p == "reset") {
+      setTvPowerState(false, false, true);
+      msg = "Estado da TV marcado como nao informado";
+    } else {
+      sendJsonNoStore(400, "{\"ok\":false,\"message\":\"Use power=on, power=off ou power=unknown\"}");
+      return;
+    }
+    char json[220];
+    formatTvStateSyncJson(json, sizeof(json), msg);
+    sendJsonNoStore(200, json);
+    return;
+  }
+
+  char json[220];
+  formatTvStateSyncJson(json, sizeof(json),
+                        !tvPowerKnown ? "Estado da TV nao informado"
+                                      : (tvPowerOn ? "TV marcada como LIGADA" : "TV marcada como DESLIGADA"));
   sendJsonNoStore(200, json);
 }
 
@@ -121,7 +193,14 @@ void handleCommand() {
   }
   String btn = server.arg("btn");
   btn.toLowerCase();
-  IrSendReport rep = dispatchProfileCommand(activeProfile, activeNecSub, btn.c_str());
+  IrSendReport rep;
+  if (btn == "on") {
+    rep = executeSmartTvPower(true);
+  } else if (btn == "off") {
+    rep = executeSmartTvPower(false);
+  } else {
+    rep = dispatchProfileCommand(activeProfile, activeNecSub, btn.c_str());
+  }
   sendReportJson(rep, rep.ok ? 200 : 400);
 }
 
@@ -370,10 +449,11 @@ void handleBuzzerStatus() {
 
 static void formatTvMeshStatus(char* out, size_t len) {
   const Song* cur = getCurrentBuzzerSong();
+  const char* pw = tvPowerKnown ? (tvPowerOn ? "on" : "off") : "?";
   if (cur) {
-    snprintf(out, len, "tv:%u,bz:%s", activeProfile, cur->id);
+    snprintf(out, len, "tv:%u,pw:%s,bz:%s", activeProfile, pw, cur->id);
   } else {
-    snprintf(out, len, "tv:%u,bz:idle", activeProfile);
+    snprintf(out, len, "tv:%u,pw:%s,bz:idle", activeProfile, pw);
   }
 }
 
@@ -383,7 +463,7 @@ static void executeTvUnifiedCommand(const char* cmd, String& replyOut) {
     return;
   }
   if (strcmp(cmd, "status") == 0) {
-    char json[460];
+    char json[540];
     formatTvStatusJson(json, sizeof(json));
     replyOut = json;
     return;
@@ -494,11 +574,51 @@ static void executeTvUnifiedCommand(const char* cmd, String& replyOut) {
     return;
   }
 
+  if (strcmp(cmd, "tv:sync:on") == 0) {
+    setTvPowerState(true, true, true);
+    char json[220];
+    formatTvStateSyncJson(json, sizeof(json), "TV marcada como LIGADA (sem IR)");
+    replyOut = json;
+    return;
+  }
+
+  if (strcmp(cmd, "tv:sync:off") == 0) {
+    setTvPowerState(false, true, true);
+    char json[220];
+    formatTvStateSyncJson(json, sizeof(json), "TV marcada como DESLIGADA (sem IR)");
+    replyOut = json;
+    return;
+  }
+
+  if (strcmp(cmd, "tv:sync:unknown") == 0) {
+    setTvPowerState(false, false, true);
+    char json[220];
+    formatTvStateSyncJson(json, sizeof(json), "Estado da TV marcado como nao informado");
+    replyOut = json;
+    return;
+  }
+
+  if (strcmp(cmd, "tv:on") == 0) {
+    IrSendReport rep = executeSmartTvPower(true);
+    char json[420];
+    formatReportJson(rep, json, sizeof(json));
+    replyOut = json;
+    return;
+  }
+
+  if (strcmp(cmd, "tv:off") == 0) {
+    IrSendReport rep = executeSmartTvPower(false);
+    char json[420];
+    formatReportJson(rep, json, sizeof(json));
+    replyOut = json;
+    return;
+  }
+
   if (strncmp(cmd, "tv:", 3) == 0 && *(cmd + 3) != '\0') {
     String btn(cmd + 3);
     btn.toLowerCase();
     IrSendReport rep = dispatchProfileCommand(activeProfile, activeNecSub, btn.c_str());
-    char json[384];
+    char json[420];
     formatReportJson(rep, json, sizeof(json));
     replyOut = json;
     return;
@@ -534,12 +654,14 @@ static void executeTvUnifiedCommand(const char* cmd, String& replyOut) {
 
 static void onTvEspNowCmd(const char* cmd, char* replyOut, size_t replySize) {
   if (cmd && strcmp(cmd, "status") == 0) {
-    char escProfile[40];
-    char escSignal[44];
+    char escProfile[36];
+    char escSignal[40];
     jsonEscapeTo(getProfileLabel(activeProfile, activeNecSub), escProfile, sizeof(escProfile));
     jsonEscapeTo(lastSignalSummary, escSignal, sizeof(escSignal));
     snprintf(replyOut, replySize,
-             "{\"ok\":true,\"profile\":%u,\"profileName\":\"%s\",\"lastSignal\":\"%s\"}",
+             "{\"ok\":true,\"powerOn\":%s,\"powerKnown\":%s,\"profile\":%u,\"profileName\":\"%s\",\"lastSignal\":\"%s\"}",
+             tvPowerOn ? "true" : "false",
+             tvPowerKnown ? "true" : "false",
              activeProfile, escProfile, escSignal);
     return;
   }
@@ -593,6 +715,7 @@ void setupWebServer() {
   server.enableCORS(true);
   server.on("/", HTTP_GET, handleRoot);
   server.on("/api/status", HTTP_GET, handleStatus);
+  server.on("/api/tv-state", HTTP_ANY, handleTvState);
   server.on("/api/command", HTTP_ANY, handleCommand);
   server.on("/api/test", HTTP_ANY, handleTest);
   server.on("/api/save-profile", HTTP_ANY, handleSaveProfile);
