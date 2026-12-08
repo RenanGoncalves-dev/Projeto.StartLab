@@ -1,0 +1,7 @@
+ID,Tarefa,Categoria,Prioridade,Status,Origem,Observacoes
+ORG-001,Remover referencias externas de marca mantendo 3 vozes neurais PT-BR,projeto,alta,concluida,git,Validado via grep em smartlab-v2 e sara-ia-lab
+ORG-002,Criar modulo de Organizacao (TaskItem QuickNote SyncLog) na API,projeto,alta,concluida,git,Coberto por testes automatizados em orgN8n.test.ts
+ORG-003,Configurar integracao bidirecional com n8n e workflow importavel,projeto,alta,concluida,git,Arquivo infra/n8n/sara-sync-workflow.json pronto
+ORG-004,Subir n8n local (npx n8n) e importar fluxo da S.A.R.A,estudos,media,pendente,n8n,Seguir passo a passo em docs/N8N_GUIA_INICIANTE.md
+ORG-005,Conectar bloco Notion no n8n para espelhar tarefas da S.A.R.A,projeto,media,pendente,n8n,Usar externalId para evitar duplicatas
+ORG-006,Gerar APK versionado v2.3.1 (versionCode 6) apos validar no celular,projeto,media,pendente,apk,Registrar build final na planilha releases_apk.csv
