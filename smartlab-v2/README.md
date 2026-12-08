@@ -57,3 +57,14 @@ npm run cap:sync
 cd android
 .\gradlew.bat assembleDebug --no-daemon
 ```
+
+## Documentação, Organização e Integração n8n
+
+- **Arquitetura & Organização:** [docs/ARQUITETURA_E_ORGANIZACAO.md](docs/ARQUITETURA_E_ORGANIZACAO.md)
+- **Guia Iniciante de n8n:** [docs/N8N_GUIA_INICIANTE.md](docs/N8N_GUIA_INICIANTE.md)
+- **Workflow pronto para importar no n8n:** [infra/n8n/sara-sync-workflow.json](infra/n8n/sara-sync-workflow.json)
+- **Variáveis de ambiente (modelo):** [.env.example](.env.example)
+- **Histórico de versões:** [docs/CHANGELOG.md](docs/CHANGELOG.md)
+- **Planilhas prontas para Google Drive / Sheets:**
+  - [docs/planilhas/releases_apk.csv](docs/planilhas/releases_apk.csv) — Controle de versões de APK
+  - [docs/planilhas/backlog_organizacao.csv](docs/planilhas/backlog_organizacao.csv) — Backlog e prioridades do projeto

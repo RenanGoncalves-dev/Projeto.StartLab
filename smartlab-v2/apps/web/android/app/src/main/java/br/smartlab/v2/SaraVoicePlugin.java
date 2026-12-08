@@ -509,9 +509,9 @@ public class SaraVoicePlugin extends Plugin {
         mainHandler.post(() -> ensureTtsInitialized(() -> {
             JSArray arr = new JSArray();
             String[][] neuralOptions = {
-                { "neural:" + EdgeNeuralTts.VOICE_THALITA, "pt-BR", "Thalita Neural (Stark)" },
-                { "neural:" + EdgeNeuralTts.VOICE_FRANCISCA, "pt-BR", "Francisca Neural (Stark)" },
-                { "neural:" + EdgeNeuralTts.VOICE_ANTONIO, "pt-BR", "Antonio Neural (Jarvis)" },
+                { "neural:" + EdgeNeuralTts.VOICE_THALITA, "pt-BR", "Thalita Neural (Dinâmica)" },
+                { "neural:" + EdgeNeuralTts.VOICE_FRANCISCA, "pt-BR", "Francisca Neural (Suave)" },
+                { "neural:" + EdgeNeuralTts.VOICE_ANTONIO, "pt-BR", "Antônio Neural (Grave)" },
             };
             for (String[] nv : neuralOptions) {
                 JSObject nItem = new JSObject();

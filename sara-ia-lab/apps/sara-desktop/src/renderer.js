@@ -15,7 +15,7 @@ const teachPhrase = document.getElementById('teachPhrase');
 const teachIntent = document.getElementById('teachIntent');
 const teachFeedback = document.getElementById('teachFeedback');
 
-// --- Motor Visual Holografico Stark (Canvas + Web Audio Analyser) ---
+// --- Motor Visual Holografico S.A.R.A (Canvas + Web Audio Analyser) ---
 const ctx = hudCanvas.getContext('2d');
 let hudState = 'idle'; // idle | thinking | speaking
 let audioCtx = null;
@@ -32,7 +32,7 @@ function getAudioEnergy() {
   return sum / (freqData.length * 255);
 }
 
-function drawStarkCore() {
+function drawSaraCore() {
   const w = hudCanvas.width;
   const h = hudCanvas.height;
   const cx = w / 2;
@@ -104,9 +104,9 @@ function drawStarkCore() {
   ctx.arc(cx, cy, coreRadius, 0, Math.PI * 2);
   ctx.fill();
 
-  requestAnimationFrame(drawStarkCore);
+  requestAnimationFrame(drawSaraCore);
 }
-drawStarkCore();
+drawSaraCore();
 
 function setHudStatus(state, tag, titulo, dica) {
   hudState = state;

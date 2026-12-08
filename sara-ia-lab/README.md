@@ -1,11 +1,11 @@
 # S.A.R.A 2.0 — Laboratório de IA Própria (Desktop AppImage + Mobile PWA/APK)
 
-Branch isolada (`feat/sara-ia-stark-mobile`) construída sem alterar nenhum arquivo existente do `smartlab-v2` ou do firmware.
+Módulo de laboratório de IA conversacional da S.A.R.A, isolado para testes rápidos em Desktop e Mobile.
 
 ## Estrutura
 
-- `packages/sara-ia-propria/` — Motor próprio de IA conversacional em PT-BR (zero APIs externas): corretor fuzzy (Levenshtein + fonética), classificador TF-IDF + Naive Bayes, extrator de entidades, memória multi-turno e personalidade estilo J.A.R.V.I.S./F.R.I.D.A.Y.
-- `apps/sara-desktop/` — App Desktop Linux (`v1.1.0`) com HUD holográfico Stark reativo ao áudio e 3 vozes neurais PT-BR (`Thalita`, `Francisca`, `Antônio`).
+- `packages/sara-ia-propria/` — Motor próprio de IA conversacional em PT-BR (zero APIs externas): corretor fuzzy (Levenshtein + fonética), classificador TF-IDF + Naive Bayes, extrator de entidades, memória multi-turno e respostas naturais.
+- `apps/sara-desktop/` — App Desktop Linux (`v1.1.0`) com núcleo visual reativo ao áudio e 3 vozes neurais PT-BR (`Thalita`, `Francisca`, `Antônio`).
 - `apps/sara-mobile/` — Versão Mobile **PWA instalável offline** + configuração Capacitor Android com script obrigatório de **APK versionado**.
 
 ---

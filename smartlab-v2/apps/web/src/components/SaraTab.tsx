@@ -366,7 +366,7 @@ export function SaraTab() {
 
       <details className="clean-drawer">
         <summary>
-          <span>Voz Neural Stark</span>
+          <span>Voz Neural S.A.R.A</span>
         </summary>
         <div className="clean-drawer-body">
           <div className="wifi-row">

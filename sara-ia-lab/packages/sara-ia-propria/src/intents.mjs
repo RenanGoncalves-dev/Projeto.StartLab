@@ -1,5 +1,5 @@
 /**
- * Dataset de treinamento da IA propria da S.A.R.A (PT-BR — Personalidade Stark / Assistiva).
+ * Dataset de treinamento da IA propria da S.A.R.A (PT-BR — Conversacional e Assistiva).
  */
 
 export const INTENTS_INICIAIS = [
@@ -256,7 +256,7 @@ export const INTENTS_INICIAIS = [
     ],
   },
 
-  // --- CONVERSA HUMANA ESTILO STARK / F.R.I.D.A.Y. ---
+  // --- CONVERSA NATURAL E HUMANIZADA ---
   {
     id: 'saudacao',
     categoria: 'conversa',

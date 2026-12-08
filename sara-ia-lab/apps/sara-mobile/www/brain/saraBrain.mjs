@@ -1,6 +1,6 @@
 /**
  * SaraBrain — Motor Conversacional Proprio da S.A.R.A (Zero APIs externas).
- * Personalidade estilo J.A.R.V.I.S. / F.R.I.D.A.Y.: natural, acolhedora, proativa e consciente de contexto.
+ * Personalidade natural, acolhedora, proativa e consciente de contexto.
  */
 
 import { ClassificadorProprio } from './classifier.mjs';

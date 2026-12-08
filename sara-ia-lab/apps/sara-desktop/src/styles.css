@@ -149,7 +149,7 @@ body {
   min-height: 0;
 }
 
-.stark-stage {
+.core-stage {
   display: flex;
   align-items: center;
   gap: 18px;

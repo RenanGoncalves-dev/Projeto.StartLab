@@ -1,0 +1,5 @@
+Versao_SemVer,versionCode,App,Arquivo_APK,Data,Status,Principais_Mudancas
+v2.0.1,2,smartlab-v2,SmartLab-v2.0.1-Central.apk,2026-12-04,Arquivada,Baseline inicial com Central ESP-NOW + BLE + SaraEngine regex
+v1.1.0,1,sara-mobile,SARA-Mobile-v1.1.0-b001-20261206.apk,2026-12-06,Em Teste,App mobile offline com motor proprio TF-IDF + Naive Bayes + Fuzzy PT-BR
+v2.3.0,5,smartlab-v2,SmartLab-v2.3.0-Central.apk,2026-12-07,Estavel,Redesign Smart Home + EdgeNeuralTts nativo Android + estado IR TV + bocal atualizado
+v2.3.1,6,smartlab-v2,SmartLab-v2.3.1-Central.apk,2026-12-07,Planejada,Limpeza de marca S.A.R.A + vozes neurais preservadas + aba Organizacao & n8n
