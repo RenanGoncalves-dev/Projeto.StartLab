@@ -14,6 +14,7 @@
     "build": "npm run build:shared && npm run build:api && npm run build:web",
     "dev:api": "npm run build:shared && npm run dev -w apps/api",
     "dev:web": "npm run build:shared && npm run dev -w apps/web",
+    "dev:local": "node scripts/dev-local.mjs",
     "db:generate": "npm run db:gerar -w apps/api",
     "db:push": "npm run db:push -w apps/api",
     "typecheck": "npm run build:shared && npm run typecheck --workspaces --if-present",
