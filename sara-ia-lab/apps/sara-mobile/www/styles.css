@@ -101,7 +101,7 @@ body {
   display: flex;
 }
 
-.stark-mobile-stage {
+.core-mobile-stage {
   display: flex;
   flex-direction: column;
   align-items: center;

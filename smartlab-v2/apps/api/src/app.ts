@@ -15,14 +15,22 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { CentralBridge } from './centralBridge.js';
 import type { ApiDb } from './db.js';
+import { createN8nBridge, type N8nBridge } from './n8nBridge.js';
+import { registerOrgRoutes } from './orgRoutes.js';
 
 interface WsClient {
   readyState: number;
   send(data: string): void;
 }
 
-export async function buildApp(opts: { db: ApiDb; bridge: CentralBridge }): Promise<FastifyInstance> {
+export async function buildApp(opts: {
+  db: ApiDb;
+  bridge: CentralBridge;
+  n8n?: N8nBridge;
+  inboundToken?: string;
+}): Promise<FastifyInstance> {
   const { db, bridge } = opts;
+  const n8n = opts.n8n ?? createN8nBridge({ db, webhookUrl: '' });
   const app = Fastify({ logger: false });
 
   await app.register(cors, { origin: true });
@@ -256,6 +264,7 @@ export async function buildApp(opts: { db: ApiDb; bridge: CentralBridge }): Prom
       applied,
       total: steps.length,
     });
+    void n8n.sendEvent('scene.executed', { sceneId, applied, total: steps.length });
 
     return {
       ok: applied > 0,
@@ -265,6 +274,8 @@ export async function buildApp(opts: { db: ApiDb; bridge: CentralBridge }): Prom
       results,
     };
   });
+
+  registerOrgRoutes(app, { db, n8n, inboundToken: opts.inboundToken });
 
   return app;
 }

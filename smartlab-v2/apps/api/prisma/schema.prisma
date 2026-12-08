@@ -37,3 +37,44 @@ model Scene {
   stepsJson   String
   updatedAt   DateTime @default(now()) @updatedAt
 }
+
+model TaskItem {
+  id         Int      @id @default(autoincrement())
+  title      String
+  category   String   @default("pessoal")
+  priority   String   @default("media")
+  status     String   @default("pendente")
+  dueDate    String?
+  source     String   @default("app")
+  externalId String?  @unique
+  notes      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@index([status, priority])
+}
+
+model QuickNote {
+  id              Int      @id @default(autoincrement())
+  content         String
+  category        String   @default("ideia")
+  source          String   @default("app")
+  promotedTaskId  Int?
+  createdAt       DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model SyncLog {
+  id           Int      @id @default(autoincrement())
+  provider     String   @default("n8n")
+  direction    String
+  eventType    String
+  ok           Boolean
+  statusCode   Int?
+  errorMessage String?
+  payloadJson  String?
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+}

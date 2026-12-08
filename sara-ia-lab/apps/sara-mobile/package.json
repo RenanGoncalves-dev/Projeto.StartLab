@@ -4,7 +4,7 @@
   "author": "Renan Bernardo Gonçalves",
   "private": true,
   "type": "module",
-  "description": "Versao Mobile PWA + Capacitor Android da S.A.R.A 2.0 (Nucleo Stark + IA Propria Offline + Microfone PT-BR)",
+  "description": "Versao Mobile PWA + Capacitor Android da S.A.R.A 2.0 (Nucleo de Voz + IA Propria Offline + Microfone PT-BR)",
   "scripts": {
     "sync:brain": "node scripts/sync-brain.mjs",
     "dev": "npm run sync:brain && node scripts/dev-server.mjs",

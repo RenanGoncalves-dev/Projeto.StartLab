@@ -80,7 +80,7 @@ function createWindow() {
     minWidth: 980,
     minHeight: 660,
     backgroundColor: '#030712',
-    title: 'S.A.R.A 2.0 — Núcleo Stark (IA Própria + Voz Neural)',
+    title: 'S.A.R.A 2.0 — Núcleo de Voz (IA Própria + Voz Neural)',
     icon: path.resolve(__dirname, '../build/icon.png'),
     webPreferences: {
       preload: path.resolve(__dirname, 'preload.cjs'),

@@ -30,7 +30,7 @@ const teachPhrase = document.getElementById('teachPhrase');
 const teachIntent = document.getElementById('teachIntent');
 const teachFeedback = document.getElementById('teachFeedback');
 
-// --- Canvas Holografico Stark ---
+// --- Canvas Holografico S.A.R.A ---
 const ctx = hudCanvas.getContext('2d');
 let hudState = 'idle'; // idle | listening | thinking | speaking
 let angle = 0;

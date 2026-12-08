@@ -44,6 +44,53 @@ export async function ensureSchemaAndSeed(db: ApiDb): Promise<void> {
       "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
     )
   `);
+  await db.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "TaskItem" (
+      "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+      "title" TEXT NOT NULL,
+      "category" TEXT NOT NULL DEFAULT 'pessoal',
+      "priority" TEXT NOT NULL DEFAULT 'media',
+      "status" TEXT NOT NULL DEFAULT 'pendente',
+      "dueDate" TEXT,
+      "source" TEXT NOT NULL DEFAULT 'app',
+      "externalId" TEXT UNIQUE,
+      "notes" TEXT,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await db.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS "TaskItem_status_priority_idx" ON "TaskItem"("status", "priority")
+  `);
+  await db.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "QuickNote" (
+      "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+      "content" TEXT NOT NULL,
+      "category" TEXT NOT NULL DEFAULT 'ideia',
+      "source" TEXT NOT NULL DEFAULT 'app',
+      "promotedTaskId" INTEGER,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await db.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS "QuickNote_createdAt_idx" ON "QuickNote"("createdAt")
+  `);
+  await db.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "SyncLog" (
+      "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+      "provider" TEXT NOT NULL DEFAULT 'n8n',
+      "direction" TEXT NOT NULL,
+      "eventType" TEXT NOT NULL,
+      "ok" INTEGER NOT NULL,
+      "statusCode" INTEGER,
+      "errorMessage" TEXT,
+      "payloadJson" TEXT,
+      "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await db.$executeRawUnsafe(`
+    CREATE INDEX IF NOT EXISTS "SyncLog_createdAt_idx" ON "SyncLog"("createdAt")
+  `);
 
   for (const node of Object.values(NODE_ROLES)) {
     await db.nodeSnapshot.upsert({
